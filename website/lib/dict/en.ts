@@ -131,7 +131,7 @@ export const en: Dict = {
       },
       {
         q: 'Where is the source code?',
-        a: 'The code will be on GitHub, in the CodeWorks ERP project of codeworksID. You may read it, build it and change it.',
+        a: 'On GitHub, in the CodeWorks ERP project of codeworksID. You may read it, build it and change it.',
       },
       {
         q: 'Does it really work without internet?',

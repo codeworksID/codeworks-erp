@@ -128,7 +128,7 @@ export const id = {
       },
       {
         q: 'Di mana kode sumbernya?',
-        a: 'Kodenya akan ada di GitHub, di proyek CodeWorks ERP milik codeworksID. Anda boleh membaca, membangun dan mengubahnya.',
+        a: 'Di GitHub, di proyek CodeWorks ERP milik codeworksID. Anda boleh membaca, membangun dan mengubahnya.',
       },
       {
         q: 'Apakah benar-benar bisa tanpa internet?',

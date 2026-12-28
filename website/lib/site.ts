@@ -7,11 +7,10 @@ export const ISSUES_URL = `${SOURCE_URL}/issues`
 export const RELEASES_URL = `${SOURCE_URL}/releases/latest`
 
 /**
- * TODO: set to true once SOURCE_URL is public and has its first release.
- * Until then those addresses are a 404 for visitors, so the site hides every
- * link to them and says "coming soon" where the download would be.
+ * SOURCE_URL is public and has a release. When false, the site hides every
+ * link to it and says "coming soon" where the download would be.
  */
-export const SOURCE_PUBLISHED: boolean = false
+export const SOURCE_PUBLISHED: boolean = true
 
 /**
  * The installer link: `DOWNLOAD_URL` when set, otherwise the latest GitHub
