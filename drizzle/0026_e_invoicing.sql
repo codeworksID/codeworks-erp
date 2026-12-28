@@ -1,0 +1,11 @@
+CREATE TABLE einvoice_config (id INTEGER PRIMARY KEY NOT NULL CHECK (id = 1), endpoint_scheme TEXT, endpoint_id TEXT, vat_id TEXT, legal_id TEXT, legal_id_scheme TEXT, street TEXT, city TEXT, postal_code TEXT, payment_account_id TEXT, payment_account_name TEXT, payment_bic TEXT, default_format TEXT NOT NULL CHECK (default_format IN ('peppol-bis-3','pint-sg','pint-aunz')), updated_at INTEGER NOT NULL, updated_by_user_id TEXT REFERENCES users(id), CHECK ((endpoint_scheme IS NULL) = (endpoint_id IS NULL)));
+--> statement-breakpoint
+CREATE TABLE einvoice_tax_categories (tax_code_id TEXT PRIMARY KEY NOT NULL REFERENCES tax_codes(id), category TEXT NOT NULL CHECK (category IN ('S','Z','E','AE','K','G','O')), exemption_reason_code TEXT, exemption_reason TEXT, updated_at INTEGER NOT NULL);
+--> statement-breakpoint
+CREATE TABLE customer_einvoice (customer_id TEXT PRIMARY KEY NOT NULL REFERENCES customers(id), endpoint_scheme TEXT, endpoint_id TEXT, vat_id TEXT, legal_id TEXT, legal_id_scheme TEXT, country_code TEXT, street TEXT, city TEXT, postal_code TEXT, buyer_reference TEXT, updated_at INTEGER NOT NULL, CHECK ((endpoint_scheme IS NULL) = (endpoint_id IS NULL)));
+--> statement-breakpoint
+CREATE TABLE mail_settings (id INTEGER PRIMARY KEY NOT NULL CHECK (id = 1), enabled INTEGER NOT NULL DEFAULT 0 CHECK (enabled IN (0,1)), host TEXT NOT NULL, port INTEGER NOT NULL CHECK (port BETWEEN 1 AND 65535), security TEXT NOT NULL CHECK (security IN ('ssl','starttls','none')), username TEXT, password_sealed TEXT, from_address TEXT NOT NULL, from_name TEXT, reply_to TEXT, updated_at INTEGER NOT NULL, updated_by_user_id TEXT REFERENCES users(id));
+--> statement-breakpoint
+CREATE TABLE mail_log (id TEXT PRIMARY KEY NOT NULL, document_type TEXT NOT NULL CHECK (document_type IN ('sales_invoice','sales_quote','sales_order','sales_credit_note','delivery_order','customer_statement','purchase_order','purchase_debit_note')), document_id TEXT NOT NULL, to_addresses TEXT NOT NULL, cc_addresses TEXT NOT NULL DEFAULT '[]', subject TEXT NOT NULL, attachments TEXT NOT NULL, status TEXT NOT NULL CHECK (status IN ('sent','failed')), error TEXT, sent_by_user_id TEXT NOT NULL REFERENCES users(id), created_at INTEGER NOT NULL);
+--> statement-breakpoint
+CREATE INDEX mail_log_document_idx ON mail_log (document_type, document_id, created_at);

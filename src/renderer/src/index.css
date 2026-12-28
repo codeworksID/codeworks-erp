@@ -1,0 +1,364 @@
+/*
+ * Tailwind CSS v4 entrypoint with Blue & White Enterprise Theme.
+ *
+ * Tailwind v4 uses a CSS-first config: design tokens, content globs,
+ * and custom properties live inside CSS directives.
+ */
+@import 'tailwindcss';
+/* Powers `animate-in`, `fade-in-0`, `zoom-in-95`… on dialogs, menus and toasts. */
+@plugin 'tailwindcss-animate';
+
+@source '../../tests/**/*.{ts,tsx}';
+
+@custom-variant dark (&:is(.dark *));
+
+:root {
+  /* Light Theme: Crisp Blue & White Corporate Palette */
+  --background: oklch(0.985 0.008 245);
+  --foreground: oklch(0.18 0.035 255);
+  --card: oklch(1 0 0);
+  --card-foreground: oklch(0.18 0.035 255);
+  --popover: oklch(1 0 0);
+  --popover-foreground: oklch(0.18 0.035 255);
+  --primary: oklch(0.52 0.22 255);
+  --primary-foreground: oklch(0.99 0 0);
+  --secondary: oklch(0.955 0.015 245);
+  --secondary-foreground: oklch(0.22 0.04 255);
+  --muted: oklch(0.955 0.015 245);
+  --muted-foreground: oklch(0.52 0.03 245);
+  --accent: oklch(0.955 0.025 250);
+  --accent-foreground: oklch(0.42 0.22 255);
+  --destructive: oklch(0.577 0.245 27.325);
+  --destructive-foreground: oklch(0.985 0 0);
+  --border: oklch(0.91 0.015 245);
+  --input: oklch(0.91 0.015 245);
+  --ring: oklch(0.58 0.2 255);
+  --radius: 0.625rem;
+  --app-font: 'Plus Jakarta Sans Variable', 'Segoe UI Variable Text', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  /* Shadows take the hue of the ink, not black. */
+  --shadow-ink: 218 60% 20%;
+  --skeleton: oklch(0.935 0.014 250);
+  --skeleton-shine: oklch(0.975 0.008 250);
+}
+
+.dark {
+  /* Dark Theme: Deep Midnight Navy & Cyan-Blue Accents */
+  --background: oklch(0.13 0.03 255);
+  --foreground: oklch(0.98 0.008 245);
+  --card: oklch(0.17 0.035 255);
+  --card-foreground: oklch(0.98 0.008 245);
+  --popover: oklch(0.17 0.035 255);
+  --popover-foreground: oklch(0.98 0.008 245);
+  --primary: oklch(0.62 0.2 250);
+  --primary-foreground: oklch(0.1 0.03 255);
+  --secondary: oklch(0.22 0.035 255);
+  --secondary-foreground: oklch(0.95 0.01 245);
+  --muted: oklch(0.22 0.035 255);
+  --muted-foreground: oklch(0.68 0.025 245);
+  --accent: oklch(0.24 0.05 255);
+  --accent-foreground: oklch(0.98 0.01 245);
+  --destructive: oklch(0.45 0.18 25);
+  --destructive-foreground: oklch(0.985 0 0);
+  --border: oklch(0.25 0.035 255);
+  --input: oklch(0.25 0.035 255);
+  --ring: oklch(0.62 0.2 250);
+  --shadow-ink: 222 80% 2%;
+  --skeleton: oklch(0.225 0.035 255);
+  --skeleton-shine: oklch(0.29 0.04 255);
+}
+
+@theme inline {
+  --font-sans: var(--app-font);
+  --font-mono: 'JetBrains Mono Variable', ui-monospace, SFMono-Regular, monospace;
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --radius-lg: var(--radius);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-xl: calc(var(--radius) + 4px);
+  --shadow-2xs: 0 1px 1px hsl(var(--shadow-ink) / 0.05);
+  --shadow-xs: 0 1px 2px hsl(var(--shadow-ink) / 0.06);
+  --shadow-sm: 0 1px 2px hsl(var(--shadow-ink) / 0.06), 0 2px 6px -1px hsl(var(--shadow-ink) / 0.06);
+  --shadow-md: 0 2px 4px -1px hsl(var(--shadow-ink) / 0.07), 0 8px 20px -6px hsl(var(--shadow-ink) / 0.13);
+  --shadow-lg: 0 4px 8px -2px hsl(var(--shadow-ink) / 0.08), 0 16px 36px -10px hsl(var(--shadow-ink) / 0.2);
+  --shadow-xl: 0 8px 16px -6px hsl(var(--shadow-ink) / 0.1), 0 32px 64px -16px hsl(var(--shadow-ink) / 0.28);
+  --ease-settle: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@layer base {
+  /*
+   * The whole app is sized in rem, so this scales it with the window: 16px
+   * at 1440 x 900, a little less on a small laptop, more on a large screen.
+   * Width and height both count; the tighter one decides.
+   */
+  html {
+    font-size: clamp(15px, 11px + min(0.347vw, 0.556vh), 22px);
+  }
+  /* Scripts the main font lacks: a Windows UI font drawn for each. */
+  :lang(ja) {
+    --app-font: 'Plus Jakarta Sans Variable', 'Yu Gothic UI', 'Meiryo UI', system-ui, sans-serif;
+  }
+  :lang(zh) {
+    --app-font: 'Plus Jakarta Sans Variable', 'Microsoft YaHei UI', system-ui, sans-serif;
+  }
+  :lang(hi) {
+    --app-font: 'Plus Jakarta Sans Variable', 'Segoe UI Variable Text', 'Nirmala UI', system-ui, sans-serif;
+  }
+  /* Tailwind's reset gives buttons the arrow cursor. Every enabled control
+     shows the pointer; a disabled one shows that it is not available. */
+  a[href],
+  button,
+  summary,
+  select,
+  label[for],
+  label:has(> input[type='checkbox'], > input[type='radio']),
+  [role='button'],
+  input[type='checkbox'],
+  input[type='radio'],
+  input[type='color'] {
+    cursor: pointer;
+  }
+  :disabled,
+  [aria-disabled='true'],
+  label:has(> input:disabled) {
+    cursor: not-allowed;
+  }
+  * {
+    border-color: var(--border);
+  }
+  body {
+    background-color: var(--background);
+    color: var(--foreground);
+    font-family: var(--font-sans);
+    letter-spacing: -0.011em;
+    /* Plus Jakarta Sans has a narrow space. */
+    word-spacing: 0.05em;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+}
+
+/* Custom modern desktop scrollbars */
+::-webkit-scrollbar {
+  width: 7px;
+  height: 7px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: color-mix(in srgb, var(--border) 70%, transparent);
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: color-mix(in srgb, var(--primary) 40%, var(--border));
+}
+
+/* The dark red is a button colour; as text it needs more light. */
+.dark .text-destructive {
+  color: oklch(0.72 0.16 24);
+}
+
+/*
+ * Motion. One curve, short distances, and one movement at a time: a block
+ * that moves never sits inside another that does. Data settles into place
+ * once, when it arrives; nothing moves while people work.
+ *
+ * `translate` / `scale` are animated on their own, so elements placed with
+ * `transform` (virtual rows, centred dialogs) stay where they belong, and
+ * `backwards` leaves nothing behind that could trap a fixed child.
+ */
+@keyframes settle {
+  from {
+    opacity: 0;
+    translate: 0 8px;
+  }
+}
+@keyframes settle-row {
+  from {
+    opacity: 0;
+    translate: 0 5px;
+  }
+}
+@keyframes grow-x {
+  from {
+    scale: 0 1;
+  }
+}
+@keyframes grow-y {
+  from {
+    scale: 1 0;
+  }
+}
+@keyframes draw {
+  from {
+    clip-path: inset(-10% 100% -10% 0);
+  }
+  to {
+    clip-path: inset(-10% 0 -10% 0);
+  }
+}
+@keyframes sweep {
+  from {
+    stroke-dasharray: 0 1000;
+  }
+}
+@keyframes shine {
+  to {
+    background-position: -200% 0;
+  }
+}
+@keyframes show {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes boot-bar {
+  from {
+    scale: 0 1;
+  }
+}
+@keyframes boot-line {
+  from {
+    translate: -100% 0;
+  }
+  to {
+    translate: 250% 0;
+  }
+}
+
+/* A block that arrives. `--i` is its place in the queue. */
+.settle {
+  animation: settle 420ms var(--ease-settle) backwards;
+  animation-delay: calc(min(var(--i, 0), 10) * 45ms);
+}
+
+/*
+ * Rows, when the data arrives. The database is local and answers within a
+ * few frames, so only the rows may move: fading the page or the table as
+ * well would dim them twice and read as a flicker.
+ */
+.data-appear tbody > tr:not([aria-hidden]) {
+  animation: show 180ms ease-out backwards;
+}
+.rows-enter > * {
+  animation: settle-row 260ms var(--ease-settle) backwards;
+}
+.rows-enter > :nth-child(2) {
+  animation-delay: 18ms;
+}
+.rows-enter > :nth-child(3) {
+  animation-delay: 36ms;
+}
+.rows-enter > :nth-child(4) {
+  animation-delay: 54ms;
+}
+.rows-enter > :nth-child(5) {
+  animation-delay: 72ms;
+}
+.rows-enter > :nth-child(6) {
+  animation-delay: 90ms;
+}
+.rows-enter > :nth-child(n + 7) {
+  animation-delay: 108ms;
+}
+
+/* A timer, not an effect: when it ends, DataTable drops `rows-enter`. */
+@keyframes rows-timer {
+  to {
+    --rows: 1;
+  }
+}
+.rows-enter {
+  animation: rows-timer 450ms linear;
+}
+
+/* Charts grow out of their baseline. */
+.grow-x {
+  transform-origin: left;
+  animation: grow-x 700ms var(--ease-settle) backwards;
+  animation-delay: calc(min(var(--i, 0), 12) * 40ms);
+}
+.grow-up,
+.grow-down {
+  transform-origin: bottom;
+  animation: grow-y 650ms var(--ease-settle) backwards;
+  animation-delay: calc(min(var(--i, 0), 30) * 14ms);
+}
+.grow-down {
+  transform-origin: top;
+}
+.draw {
+  animation: draw 900ms var(--ease-settle) backwards;
+}
+.sweep {
+  animation: sweep 900ms var(--ease-settle) backwards;
+}
+
+/* Placeholder: a slow band of light, after a short wait. */
+.skeleton {
+  background: linear-gradient(
+      100deg,
+      var(--skeleton) 35%,
+      var(--skeleton-shine) 50%,
+      var(--skeleton) 65%
+    )
+    0 0 / 200% 100%;
+  animation:
+    shine 1.6s linear infinite,
+    show 200ms ease-out 180ms backwards;
+}
+
+/* While the app opens: the four bars of the mark are drawn once, like ruled lines. */
+.boot-bar {
+  transform-box: fill-box;
+  transform-origin: left;
+  animation: boot-bar 420ms var(--ease-settle) backwards;
+  animation-delay: calc(var(--i, 0) * 90ms);
+}
+.boot-line {
+  animation: boot-line 1.4s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  ::before,
+  ::after {
+    animation-duration: 1ms !important;
+    animation-delay: 0ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 1ms !important;
+  }
+}
+
+/* An amount or a code never breaks over two lines; its table scrolls sideways instead. */
+@layer base {
+  .dark {
+    color-scheme: dark;
+  }
+
+  td.tabular-nums,
+  td.font-mono {
+    white-space: nowrap;
+  }
+}

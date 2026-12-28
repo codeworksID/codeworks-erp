@@ -1,0 +1,20 @@
+{
+  "import.entity.customer": "cliente",
+  "import.entity.supplier": "proveedor",
+  "import.entity.item": "artículo",
+  "import.template.download": "Descargar plantilla de importación",
+  "import.template.helperDesc": "Descargue el archivo Excel (.xlsx) preformateado con filas de ejemplo de {entity}.",
+  "import.template.downloadXlsx": "Descargar la plantilla de importación de Excel (.xlsx)",
+  "import.template.button": "Plantilla",
+  "import.template.buttonXlsx": "Plantilla (.xlsx)",
+  "import.template.excel": "Plantilla de Excel (.xlsx)",
+  "import.template.excelHint": "Recomendado, conserva el formato",
+  "import.template.csv": "Plantilla CSV (.csv)",
+  "import.template.csvHint": "Texto simple separado por comas",
+  "import.template.excelDownloaded": "Plantilla de Excel descargada",
+  "import.template.excelDownloadedDesc": "La plantilla de ejemplo de {entity} está lista para completar.",
+  "import.template.csvDownloaded": "Plantilla CSV descargada",
+  "import.template.csvDownloadedDesc": "Se descargó la plantilla CSV para los datos de {entity}.",
+  "import.template.saveFailed": "No se pudo guardar la plantilla",
+  "import.template.saveFailedDesc": "Elija otra carpeta o cierre el archivo si está abierto en Excel."
+}

@@ -1,0 +1,130 @@
+# electron-builder configuration for ERP Desktop
+# Windows-first distribution for V1; macOS + Linux targets are smoke-only
+# (CI verifies they build; no artifact is published for distribution).
+#
+# Code signing (todo 32) is configured below and is fully env-driven:
+# electron-builder signs ONLY when WIN_CSC_LINK / APPLE_* secrets are
+# present in the environment. With no secrets the build is UNSIGNED and
+# still succeeds — that is the dev / smoke-CI path, verified by
+# tests/signing-config.test.ts.
+#
+# Build-time values (todo 33). The auto-update feed
+# (`publish: { provider: github, owner, repo, publisherName }`) and
+# `win.signtoolOptions.publisherName` come from the RELEASE ENVIRONMENT,
+# not from this file: `extends` below layers them in from
+# scripts/electron-builder.build-time.cjs, which reads
+# MAIN_VITE_UPDATE_OWNER / MAIN_VITE_UPDATE_REPO /
+# MAIN_VITE_WIN_PUBLISHER_NAME (the same variables electron-vite bakes
+# into the main bundle, so the feed + publisher the app trusts always
+# match the generated app-update.yml). electron-builder cannot expand
+# `${env.*}` in signtoolOptions or the array-typed publish.publisherName,
+# hence the JS layer. Missing values FAIL packaging unless
+# ERP_ALLOW_UNCONFIGURED_BUILD=1 (smoke builds: no publish block, the
+# packaged updater stays disabled). See docs/signing.md and .env.example.
+extends: ./scripts/electron-builder.build-time.cjs
+
+appId: com.codeworks.erp.desktop
+productName: CodeWorks ERP
+# No space in the name: GitHub turns spaces into dots on upload, and the file
+# would no longer match the one latest.yml points at.
+artifactName: CodeWorks-ERP-${version}-${arch}.${ext}
+asar: true
+directories:
+  output: release
+files:
+  - dist/**/*
+  # The Tauri preview's copy of the screens.
+  - '!dist/tauri-renderer{,/**}'
+  - package.json
+extraResources:
+  # SQL migrations + drizzle/meta journal, resolved at runtime as
+  # `process.resourcesPath/drizzle`.
+  - from: drizzle
+    to: drizzle
+  # Licences of the fonts bundled with the screens (SIL Open Font License).
+  - from: resources/licenses
+    to: licenses
+
+# Electron fuses (flipped by electron-builder right before signing).
+# Hardens the shipped binary against "run my own code as this signed
+# app" attacks: no ELECTRON_RUN_AS_NODE, no NODE_OPTIONS, no --inspect,
+# app code only from the integrity-checked app.asar.
+electronFuses:
+  runAsNode: false
+  enableNodeOptionsEnvironmentVariable: false
+  enableNodeCliInspectArguments: false
+  enableEmbeddedAsarIntegrityValidation: true
+  onlyLoadAppFromAsar: true
+  enableCookieEncryption: true
+
+# Windows is the V1 shipping target. NSIS assisted installer (oneClick:
+# false) with per-machine install; the NSIS license page shows LICENSE.txt.
+#
+# Windows signing (todo 32). Certificate + password are NEVER written into
+# this file — electron-builder reads them natively from the WIN_CSC_LINK /
+# WIN_CSC_KEY_PASSWORD environment variables (GitHub secrets) at signing
+# time. When those vars are unset (dev, smoke CI) signing is skipped and an
+# UNSIGNED installer is produced without failing the build — the env-driven
+# contract verified by tests/signing-config.test.ts. See
+# https://www.electron.build/code-signing.
+#   - signingHashAlgorithms: sha256 only. The sha1+sha256 dual-sign default
+#     is rejected by modern RFC 3161 timestamp servers.
+#   - publisherName: NOT set here — injected from MAIN_VITE_WIN_PUBLISHER_NAME
+#     by the `extends` layer (see top of file). It must equal the EXACT CN
+#     of the certificate; electron-updater rejects updates signed by anyone
+#     else.
+#   - rfc3161TimeStampServer: sha256-safe timestamp; only active while
+#     signing, never touches unsigned builds.
+# App icons live in resources/ rather than electron-builder's default
+# build/ folder, which .gitignore excludes. Sources: resources/brand/*.svg.
+win:
+  icon: resources/icon.ico
+  target:
+    - target: nsis
+      arch:
+        - x64
+  signtoolOptions:
+    signingHashAlgorithms: ['sha256']
+    rfc3161TimeStampServer: 'http://timestamp.digicert.com'
+nsis:
+  oneClick: false
+  perMachine: true
+  license: LICENSE.txt
+  installerIcon: resources/icon.ico
+  uninstallerIcon: resources/icon.ico
+
+# macOS is SMOKE-ONLY for V1: CI builds an UNSIGNED app / dmg via
+# `npm run dist -- --mac dmg --x64 --dir` on macos-latest and publishes
+# nothing. Notarization is wired for a later one-env-var flip:
+#   - electron-builder 26 activates notarization through `notarize: true`
+#     (the schema type is boolean; do NOT use the pre-24 object form with
+#     teamId/appleId/password inline).
+#   - Credentials come from the APPLE_ID / APPLE_APP_SPECIFIC_PASSWORD /
+#     APPLE_TEAM_ID env vars (or APPLE_API_KEY / APPLE_API_KEY_ID /
+#     APPLE_API_ISSUER) — never written into this file.
+#   - `notarize: true` is always-on below (see the note there); the actual
+#     on/off switch for CI is CI_MAC_SIGNING in the workflow env, which
+#     gates whether the APPLE_* secrets are provided at all.
+mac:
+  icon: resources/icon.png
+  target:
+    - target: dmg
+      arch:
+        - x64
+    - target: zip
+      arch:
+        - x64
+  # Always-on so the config is a single source of truth; electron-builder
+  # still SKIPS notarization whenever no APPLE_* credentials are in the
+  # environment (dev/smoke), and never even reaches it on a runner with no
+  # signing identity. CI_MAC_SIGNING gates the secrets, not this flag.
+  notarize: true
+
+# Linux is SMOKE-ONLY for V1: CI proves the tree packages on ubuntu
+# runners (`npm run dist -- --linux AppImage --x64 --dir`) but no AppImage
+# or deb artifact is distributed. AppImage + deb are the smoke targets.
+linux:
+  icon: resources/icon.png
+  target:
+    - AppImage
+    - deb

@@ -1,0 +1,176 @@
+@import "tailwindcss";
+
+@theme {
+  /* Monochrome base with one quiet blue accent (the app's blue). */
+  --color-ink: #0b0b0c;
+  --color-ink-soft: #2b2b2e;
+  --color-muted: #6b6b70;
+  --color-line: #e8e7e3;
+  --color-paper: #fcfcfa;
+  --color-panel: #f4f3ef;
+  --color-brand-50: #eef4ff;
+  --color-brand-100: #dbe7fe;
+  --color-brand-600: #1f5fd6;
+  --color-brand-700: #1a4fb3;
+  --color-brand-900: #102a5c;
+  --font-sans: var(--font-jakarta), "Segoe UI", system-ui, -apple-system, Arial, sans-serif;
+
+  /* One motion curve for the whole site: a soft ease-in-out. Every Tailwind
+     `transition` and `ease-in-out` utility picks it up. */
+  --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
+  --default-transition-timing-function: cubic-bezier(0.65, 0, 0.35, 1);
+  --default-transition-duration: 250ms;
+}
+
+/* Smooth anchor scrolling only for people who have not asked for less motion. */
+@media (prefers-reduced-motion: no-preference) {
+  html {
+    scroll-behavior: smooth;
+  }
+}
+
+/* Motion. One curve everywhere (--ease-in-out). The hero ink settles once on
+   load and sinks away as you scroll; nothing else on the page moves by itself,
+   and nothing loops. Nothing here applies to people who asked for reduced
+   motion; the scroll-linked style also needs html[data-motion], which
+   MotionRoot sets only when motion is allowed. */
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+}
+/* The painting settles like ink spreading into wet paper. */
+@keyframes ink-bleed {
+  from {
+    opacity: 0;
+    filter: blur(22px) contrast(0.6);
+    transform: scale(1.07);
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .ink-bleed {
+    animation: ink-bleed 1.6s var(--ease-in-out) both;
+  }
+  html[data-motion] .ink-parallax {
+    transform: translate3d(0, calc(var(--sy, 0) * 0.35px), 0);
+    opacity: max(0, calc(1 - var(--sy, 0) / 750));
+  }
+  .menu-enter {
+    animation: fade-in 0.2s var(--ease-in-out) both;
+  }
+
+  /* FAQ answers open smoothly where the browser can animate to height: auto. */
+  @supports (interpolate-size: allow-keywords) {
+    :root {
+      interpolate-size: allow-keywords;
+    }
+    details::details-content {
+      height: 0;
+      overflow: clip;
+      transition:
+        height 0.3s var(--ease-in-out),
+        content-visibility 0.3s var(--ease-in-out) allow-discrete;
+    }
+    details[open]::details-content {
+      height: auto;
+    }
+  }
+}
+
+/* Header firms up once the page scrolls. */
+.site-header {
+  transition:
+    background-color 0.4s var(--ease-in-out),
+    box-shadow 0.4s var(--ease-in-out);
+}
+html[data-scrolled] .site-header {
+  background-color: rgb(252 252 250 / 0.92);
+  box-shadow: 0 10px 30px -24px rgb(0 0 0 / 0.35);
+}
+
+/* Tailwind's reset gives buttons the arrow cursor; every enabled control
+   shows the pointer, disabled ones show not-allowed. */
+@layer base {
+  a[href],
+  button,
+  summary,
+  select,
+  label[for],
+  label:has(> input[type="checkbox"], > input[type="radio"]),
+  [role="button"],
+  input[type="checkbox"],
+  input[type="radio"],
+  input[type="submit"],
+  input[type="button"] {
+    cursor: pointer;
+  }
+  :disabled,
+  [aria-disabled="true"],
+  label:has(> input:disabled) {
+    cursor: not-allowed;
+  }
+}
+
+html,
+body {
+  /* The hero ink reaches past the edges; never scroll sideways. */
+  overflow-x: clip;
+}
+
+body {
+  background: var(--color-paper);
+  color: var(--color-ink);
+  /* Plus Jakarta Sans has a narrow space. */
+  word-spacing: 0.05em;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* Big, tight headlines. */
+.display {
+  font-weight: 600;
+  letter-spacing: -0.035em;
+  word-spacing: 0.1em;
+  line-height: 1.02;
+}
+
+/* Pill buttons. */
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  border-radius: 9999px;
+  /* 44px: the smallest comfortable touch target. */
+  min-height: 2.75rem;
+  padding: 0.625rem 1.25rem;
+  font-weight: 500;
+  font-size: 0.9375rem;
+  white-space: nowrap;
+  transition-property: background-color, color, border-color, transform;
+  transition-duration: var(--default-transition-duration);
+  transition-timing-function: var(--ease-in-out);
+}
+.btn:active:not(:disabled) {
+  transform: scale(0.98);
+}
+.btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+.btn-primary {
+  background: var(--color-ink);
+  color: #fff;
+}
+.btn-primary:hover:not(:disabled) {
+  background: var(--color-ink-soft);
+}
+.btn-outline {
+  border: 1px solid var(--color-line);
+  background: #fff;
+  color: var(--color-ink);
+}
+.btn-outline:hover:not(:disabled) {
+  border-color: #c9c8c3;
+  background: var(--color-panel);
+}

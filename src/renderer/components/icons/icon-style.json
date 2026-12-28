@@ -1,0 +1,119 @@
+{
+  "name": "codeworks-outline",
+  "grid": 24,
+  "live": 20,
+  "paint": "stroke",
+  "prefix": "cw",
+  "stroke": {
+    "width": 2,
+    "linecap": "round",
+    "linejoin": "round"
+  },
+  "radius": {
+    "outer": 2,
+    "inner": 1
+  },
+  "tones": {
+    "line": {
+      "fallback": "currentColor",
+      "fallbackOpacity": 1
+    }
+  },
+  "palette": {
+    "light": {
+      "default": {
+        "line": {
+          "hex": "#5B6B79",
+          "token": "--muted-foreground"
+        }
+      },
+      "hover": {
+        "line": {
+          "hex": "#071221",
+          "token": "--foreground"
+        }
+      },
+      "active": {
+        "line": {
+          "hex": "#0061E2",
+          "token": "--primary"
+        }
+      },
+      "disabled": {
+        "line": "#A9B8C4"
+      }
+    },
+    "dark": {
+      "default": {
+        "line": {
+          "hex": "#8C9AA7",
+          "token": "--muted-foreground"
+        }
+      },
+      "hover": {
+        "line": {
+          "hex": "#F4F9FE",
+          "token": "--foreground"
+        }
+      },
+      "active": {
+        "line": {
+          "hex": "#0087F8",
+          "token": "--primary"
+        }
+      },
+      "disabled": {
+        "line": "#45525F"
+      }
+    }
+  },
+  "sizes": [16, 20, 24, 48],
+  "darkMode": "class",
+  "darkSelector": [".dark"],
+  "context": {
+    "font": "'Plus Jakarta Sans', 'Segoe UI', system-ui, sans-serif",
+    "radius": 10,
+    "brand": "#0061E2",
+    "onBrand": "#FFFFFF",
+    "surface": "#FFFFFF",
+    "sidebar": "#F6FBFF",
+    "text": "#071221",
+    "border": "#D9E3EB",
+    "surfaceDark": "#05101E",
+    "sidebarDark": "#020713",
+    "textDark": "#F4F9FE",
+    "borderDark": "#162232"
+  },
+  "rationale": [
+    {
+      "decision": "Outline, line 2, round ends",
+      "because": "Lucide stays for everyday actions; the new icons sit beside it",
+      "source": "lucide-react imports; scan"
+    },
+    {
+      "decision": "Corner radius 2",
+      "because": "--radius is 10 px; about 0.2x on a 24 grid",
+      "source": "src/renderer/src/index.css:34"
+    },
+    {
+      "decision": "Active icons use the brand blue",
+      "because": "--primary marks the selected menu entry",
+      "source": "src/renderer/src/index.css:21"
+    },
+    {
+      "decision": "Light and dark colours follow theme tokens",
+      "because": "the app switches theme with the .dark class",
+      "source": "src/renderer/src/index.css:37"
+    },
+    {
+      "decision": "One line colour, no fills or gradients",
+      "because": "dense screens, mostly borders; most icons are 16 px",
+      "source": "scan"
+    },
+    {
+      "decision": "New drawings for modules only",
+      "because": "Customers and Suppliers share one icon today",
+      "source": "src/renderer/router.tsx"
+    }
+  ]
+}

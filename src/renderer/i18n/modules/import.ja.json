@@ -1,0 +1,20 @@
+{
+  "import.entity.customer": "得意先",
+  "import.entity.supplier": "仕入先",
+  "import.entity.item": "商品",
+  "import.template.download": "インポート用テンプレートをダウンロード",
+  "import.template.helperDesc": "{entity}のサンプル行が入った書式設定済みのExcel（.xlsx）ファイルをダウンロードします。",
+  "import.template.downloadXlsx": "Excel（.xlsx）インポートテンプレートをダウンロード",
+  "import.template.button": "テンプレート",
+  "import.template.buttonXlsx": "テンプレート（.xlsx）",
+  "import.template.excel": "Excelテンプレート（.xlsx）",
+  "import.template.excelHint": "推奨。書式が保たれます",
+  "import.template.csv": "CSVテンプレート（.csv）",
+  "import.template.csvHint": "カンマ区切りのテキスト",
+  "import.template.excelDownloaded": "Excelテンプレートをダウンロードしました",
+  "import.template.excelDownloadedDesc": "{entity}のサンプルテンプレートに入力できます。",
+  "import.template.csvDownloaded": "CSVテンプレートをダウンロードしました",
+  "import.template.csvDownloadedDesc": "{entity}データのCSVテンプレートをダウンロードしました。",
+  "import.template.saveFailed": "テンプレートを保存できませんでした",
+  "import.template.saveFailedDesc": "別のフォルダーを選ぶか、Excelで開いている場合はファイルを閉じてください。"
+}

@@ -1,0 +1,166 @@
+{
+  "1100": {
+    "id": "Kas",
+    "en": "Cash"
+  },
+  "1110": {
+    "id": "Bank",
+    "en": "Bank"
+  },
+  "1200": {
+    "id": "Piutang Usaha",
+    "en": "Accounts Receivable"
+  },
+  "1300": {
+    "id": "Persediaan",
+    "en": "Inventory"
+  },
+  "1400": {
+    "id": "PPN Masukan",
+    "en": "Input VAT"
+  },
+  "1420": {
+    "id": "PPh 23 Dibayar Dimuka",
+    "en": "Prepaid PPh 23"
+  },
+  "1310": {
+    "id": "Persediaan Terkirim Belum Ditagih",
+    "en": "Delivered, Not Yet Invoiced"
+  },
+  "2150": {
+    "id": "Barang Diterima Belum Ditagih",
+    "en": "Received, Not Yet Billed"
+  },
+  "5650": {
+    "id": "Beban Komisi Penjualan",
+    "en": "Sales Commission Expense"
+  },
+  "1250": {
+    "id": "Piutang Karyawan",
+    "en": "Employee Advances"
+  },
+  "1260": {
+    "id": "Uang Muka Karyawan",
+    "en": "Employee Cash Advances"
+  },
+  "1500": {
+    "id": "Perlengkapan",
+    "en": "Supplies"
+  },
+  "1600": {
+    "id": "Aset Tetap",
+    "en": "Fixed Assets"
+  },
+  "1690": {
+    "id": "Akumulasi Penyusutan",
+    "en": "Accumulated Depreciation"
+  },
+  "2100": {
+    "id": "Hutang Usaha",
+    "en": "Accounts Payable"
+  },
+  "2200": {
+    "id": "PPN Keluaran",
+    "en": "Output VAT"
+  },
+  "2310": {
+    "id": "Utang PPh 21",
+    "en": "PPh 21 Payable"
+  },
+  "2320": {
+    "id": "Utang BPJS",
+    "en": "BPJS Payable"
+  },
+  "2330": {
+    "id": "Utang Reimburse Karyawan",
+    "en": "Employee Reimbursements Payable"
+  },
+  "3100": {
+    "id": "Modal Pemilik",
+    "en": "Owner's Equity"
+  },
+  "4100": {
+    "id": "Pendapatan",
+    "en": "Revenue"
+  },
+  "4200": {
+    "id": "Retur & Potongan Penjualan",
+    "en": "Sales Returns & Allowances"
+  },
+  "4300": {
+    "id": "Pendapatan Lain-lain",
+    "en": "Other Income"
+  },
+  "5100": {
+    "id": "Harga Pokok Penjualan",
+    "en": "Cost of Goods Sold"
+  },
+  "5150": {
+    "id": "Beban Proyek",
+    "en": "Project Costs"
+  },
+  "5160": {
+    "id": "Biaya Tenaga Kerja Produksi Diserap",
+    "en": "Applied Production Labour"
+  },
+  "5170": {
+    "id": "Biaya Overhead Pabrik Diserap",
+    "en": "Applied Production Overhead"
+  },
+  "5180": {
+    "id": "Beban Sisa Produksi",
+    "en": "Production Scrap"
+  },
+  "5200": {
+    "id": "Beban Gaji",
+    "en": "Salary Expense"
+  },
+  "5210": {
+    "id": "Beban BPJS Perusahaan",
+    "en": "Employer BPJS Expense"
+  },
+  "5300": {
+    "id": "Selisih Persediaan",
+    "en": "Inventory Variance"
+  },
+  "5400": {
+    "id": "Beban Sewa",
+    "en": "Rent Expense"
+  },
+  "5500": {
+    "id": "Beban Listrik, Air & Telepon",
+    "en": "Utilities Expense"
+  },
+  "5600": {
+    "id": "Beban Transportasi",
+    "en": "Transport Expense"
+  },
+  "5700": {
+    "id": "Beban Perlengkapan Kantor",
+    "en": "Office Supplies Expense"
+  },
+  "5800": {
+    "id": "Beban Jasa Profesional",
+    "en": "Professional Fees"
+  },
+  "5810": {
+    "id": "Beban PPh Final",
+    "en": "Final Income Tax Expense"
+  },
+  "5900": {
+    "id": "Beban Lain-lain",
+    "en": "Other Expenses"
+  },
+  "5950": {
+    "id": "Beban Penyusutan",
+    "en": "Depreciation Expense"
+  },
+  "5960": {
+    "id": "Rugi Pelepasan Aset",
+    "en": "Loss on Asset Disposal"
+  },
+  "5970": {
+    "id": "Selisih Kas",
+    "en": "Cash Over / Short"
+  }
+}

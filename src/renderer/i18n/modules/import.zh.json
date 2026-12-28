@@ -1,0 +1,20 @@
+{
+  "import.entity.customer": "客户",
+  "import.entity.supplier": "供应商",
+  "import.entity.item": "物料",
+  "import.template.download": "下载导入模板",
+  "import.template.helperDesc": "下载包含示例 {entity} 行的预格式化 Excel (.xlsx) 文件。",
+  "import.template.downloadXlsx": "下载 Excel (.xlsx) 导入模板",
+  "import.template.button": "模板",
+  "import.template.buttonXlsx": "模板 (.xlsx)",
+  "import.template.excel": "Excel 模板 (.xlsx)",
+  "import.template.excelHint": "推荐，保留格式",
+  "import.template.csv": "CSV 模板 (.csv)",
+  "import.template.csvHint": "纯逗号分隔文本",
+  "import.template.excelDownloaded": "Excel 模板已下载",
+  "import.template.excelDownloadedDesc": "示例 {entity} 模板已准备好，可填写。",
+  "import.template.csvDownloaded": "CSV 模板已下载",
+  "import.template.csvDownloadedDesc": "用于 {entity} 数据的 CSV 模板已下载。",
+  "import.template.saveFailed": "无法保存模板",
+  "import.template.saveFailedDesc": "请选择其他文件夹，或者如果文件已在 Excel 中打开，请将其关闭。"
+}

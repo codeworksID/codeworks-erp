@@ -1,0 +1,5 @@
+# The shell is built with the toolchain pinned in rust-toolchain.toml (1.90).
+# When cargo resolves new or updated dependencies, prefer versions whose
+# declared rust-version this toolchain supports, instead of the newest ones.
+[resolver]
+incompatible-rust-versions = "fallback"

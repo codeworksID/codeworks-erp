@@ -1,0 +1,20 @@
+{
+  "import.entity.customer": "pelanggan",
+  "import.entity.supplier": "pemasok",
+  "import.entity.item": "barang",
+  "import.template.download": "Unduh template impor",
+  "import.template.helperDesc": "Unduh berkas Excel (.xlsx) siap pakai berisi contoh data {entity}.",
+  "import.template.downloadXlsx": "Unduh template impor Excel (.xlsx)",
+  "import.template.button": "Template",
+  "import.template.buttonXlsx": "Template (.xlsx)",
+  "import.template.excel": "Template Excel (.xlsx)",
+  "import.template.excelHint": "Disarankan, format tetap rapi",
+  "import.template.csv": "Template CSV (.csv)",
+  "import.template.csvHint": "Teks biasa dipisahkan koma",
+  "import.template.excelDownloaded": "Template Excel berhasil diunduh",
+  "import.template.excelDownloadedDesc": "Contoh template data {entity} siap diisi.",
+  "import.template.csvDownloaded": "Template CSV berhasil diunduh",
+  "import.template.csvDownloadedDesc": "Template CSV untuk data {entity} sudah diunduh.",
+  "import.template.saveFailed": "Template tidak dapat disimpan",
+  "import.template.saveFailedDesc": "Pilih folder lain, atau tutup berkasnya jika sedang dibuka di Excel."
+}

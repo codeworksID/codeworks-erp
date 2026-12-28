@@ -1,0 +1,18 @@
+[workspace]
+resolver = "2"
+members = ["crates/erp-core", "crates/erp-bridge"]
+exclude = ["src-tauri"]
+
+# The parity suite derives scrypt keys in the dev-build bridge (32 MiB, log_n 15).
+# Optimise the crypto crates so a derivation stays far inside its 30 s test budget.
+[profile.dev.package.scrypt]
+opt-level = 3
+
+[profile.dev.package.sha2]
+opt-level = 3
+
+[profile.dev.package.aes]
+opt-level = 3
+
+[profile.dev.package.salsa20]
+opt-level = 3

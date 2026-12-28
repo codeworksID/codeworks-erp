@@ -1,0 +1,20 @@
+{
+  "import.entity.customer": "Kunde",
+  "import.entity.supplier": "Lieferant",
+  "import.entity.item": "Artikel",
+  "import.template.download": "Importvorlage herunterladen",
+  "import.template.helperDesc": "Vorformatierte Excel-Datei (.xlsx) mit Beispielzeilen ({entity}) herunterladen.",
+  "import.template.downloadXlsx": "Excel-Importvorlage (.xlsx) herunterladen",
+  "import.template.button": "Vorlage",
+  "import.template.buttonXlsx": "Vorlage (.xlsx)",
+  "import.template.excel": "Excel-Vorlage (.xlsx)",
+  "import.template.excelHint": "Empfohlen, behält die Formatierung",
+  "import.template.csv": "CSV-Vorlage (.csv)",
+  "import.template.csvHint": "Reiner kommagetrennter Text",
+  "import.template.excelDownloaded": "Excel-Vorlage heruntergeladen",
+  "import.template.excelDownloadedDesc": "Die Beispielvorlage ({entity}) kann ausgefüllt werden.",
+  "import.template.csvDownloaded": "CSV-Vorlage heruntergeladen",
+  "import.template.csvDownloadedDesc": "Die CSV-Vorlage für Daten ({entity}) wurde heruntergeladen.",
+  "import.template.saveFailed": "Vorlage konnte nicht gespeichert werden",
+  "import.template.saveFailedDesc": "Wählen Sie einen anderen Ordner oder schließen Sie die Datei, falls sie in Excel geöffnet ist."
+}

@@ -1,0 +1,101 @@
+# Dependencies
+node_modules/
+
+# Production / Build outputs
+dist/
+out/
+tmp/
+build/
+.vite/
+/target/
+/src-tauri/target/
+/src-tauri/gen/
+
+# electron-builder output (NSIS installer, blockmap, latest.yml).
+# Installer artifacts are uploaded to GitHub Releases, not committed here.
+# Anchored to the root: website/app/api/licences/[id]/release/ is code.
+/release/
+
+# IDE / Editor configuration and cache
+.idea/
+.vscode/
+*.suo
+*.ntvs*
+*.njsproj
+*.sln
+*.sw?
+.eslintcache
+
+# TypeScript incremental build cache
+*.tsbuildinfo
+.tsbuildinfo
+
+# Logs
+logs
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+lerna-debug.log*
+
+# Diagnostic/tool-specific
+# Planning notes and design audits stay on the PC.
+.omo/
+anti-slop/
+/DESIGN.md
+.opencode/
+__diag__/
+
+# Playwright runtime artifacts
+test-results/
+playwright-report/
+.playwright/
+
+# Coverage reports (vitest --coverage)
+coverage/
+
+# Codegraph index cache (per-project)
+.codegraph/
+
+# Drizzle migration working directory
+drizzle/seed-templates/
+
+# drizzle-kit migrate dev target (committed drizzle.config.ts points here)
+dev.db
+dev.db-journal
+dev.db-wal
+dev.db-shm
+
+# Operating System Files
+.DS_Store
+Thumbs.db
+ehthumbs.db
+Desktop.ini
+
+# Environment variables files
+.env
+.env.local
+.env.development.local
+.env.test.local
+.env.production.local
+
+# Isolated git worktrees
+.worktrees/
+
+# Customer data backups (NEVER commit). Root-anchored so the
+# `src/main/backup/` source module is NOT ignored.
+/backup/
+
+# Code-signing credentials — NEVER commit. Signing itself is todo 32;
+# these keep the files out of the tree until then.
+*.pfx
+*.p12
+
+# Private keys. NEVER commit.
+keys/
+
+# GitHub Actions local log folder (the GH CLI dumps job logs here)
+[0-9]_*.txt
+# electron-builder build-time env (publisher / update feed)
+electron-builder.env

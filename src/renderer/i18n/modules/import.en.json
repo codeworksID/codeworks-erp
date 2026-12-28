@@ -1,0 +1,20 @@
+{
+  "import.entity.customer": "customer",
+  "import.entity.supplier": "supplier",
+  "import.entity.item": "item",
+  "import.template.download": "Download import template",
+  "import.template.helperDesc": "Download the pre-formatted Excel (.xlsx) file with sample {entity} rows.",
+  "import.template.downloadXlsx": "Download the Excel (.xlsx) import template",
+  "import.template.button": "Template",
+  "import.template.buttonXlsx": "Template (.xlsx)",
+  "import.template.excel": "Excel template (.xlsx)",
+  "import.template.excelHint": "Recommended, keeps formatting",
+  "import.template.csv": "CSV template (.csv)",
+  "import.template.csvHint": "Plain comma-separated text",
+  "import.template.excelDownloaded": "Excel template downloaded",
+  "import.template.excelDownloadedDesc": "The sample {entity} template is ready to fill in.",
+  "import.template.csvDownloaded": "CSV template downloaded",
+  "import.template.csvDownloadedDesc": "The CSV template for {entity} data has been downloaded.",
+  "import.template.saveFailed": "Could not save the template",
+  "import.template.saveFailedDesc": "Choose another folder, or close the file if it is open in Excel."
+}

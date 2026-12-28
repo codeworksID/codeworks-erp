@@ -1,0 +1,20 @@
+{
+  "import.entity.customer": "cliente",
+  "import.entity.supplier": "fornecedor",
+  "import.entity.item": "item",
+  "import.template.download": "Baixar modelo de importação",
+  "import.template.helperDesc": "Baixe o arquivo Excel (.xlsx) pré-formatado com linhas de exemplo de {entity}.",
+  "import.template.downloadXlsx": "Baixar o modelo de importação Excel (.xlsx)",
+  "import.template.button": "Modelo",
+  "import.template.buttonXlsx": "Modelo (.xlsx)",
+  "import.template.excel": "Modelo Excel (.xlsx)",
+  "import.template.excelHint": "Recomendado, mantém a formatação",
+  "import.template.csv": "Modelo CSV (.csv)",
+  "import.template.csvHint": "Texto simples separado por vírgulas",
+  "import.template.excelDownloaded": "Modelo Excel baixado",
+  "import.template.excelDownloadedDesc": "O modelo de exemplo de {entity} está pronto para preenchimento.",
+  "import.template.csvDownloaded": "Modelo CSV baixado",
+  "import.template.csvDownloadedDesc": "O modelo CSV para dados de {entity} foi baixado.",
+  "import.template.saveFailed": "Não foi possível salvar o modelo",
+  "import.template.saveFailedDesc": "Escolha outra pasta ou feche o arquivo se ele estiver aberto no Excel."
+}

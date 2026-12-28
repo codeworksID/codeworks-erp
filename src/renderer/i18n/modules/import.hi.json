@@ -1,0 +1,20 @@
+{
+  "import.entity.customer": "ग्राहक",
+  "import.entity.supplier": "सप्लायर",
+  "import.entity.item": "आइटम",
+  "import.template.download": "इम्पोर्ट टेम्पलेट डाउनलोड करें",
+  "import.template.helperDesc": "नमूना {entity} पंक्तियों वाली तैयार Excel (.xlsx) फ़ाइल डाउनलोड करें।",
+  "import.template.downloadXlsx": "Excel (.xlsx) इम्पोर्ट टेम्पलेट डाउनलोड करें",
+  "import.template.button": "टेम्पलेट",
+  "import.template.buttonXlsx": "टेम्पलेट (.xlsx)",
+  "import.template.excel": "Excel टेम्पलेट (.xlsx)",
+  "import.template.excelHint": "बेहतर विकल्प, फ़ॉर्मेटिंग बनी रहती है",
+  "import.template.csv": "CSV टेम्पलेट (.csv)",
+  "import.template.csvHint": "कॉमा से अलग किया सादा टेक्स्ट",
+  "import.template.excelDownloaded": "Excel टेम्पलेट डाउनलोड हो गया",
+  "import.template.excelDownloadedDesc": "नमूना {entity} टेम्पलेट भरने के लिए तैयार है।",
+  "import.template.csvDownloaded": "CSV टेम्पलेट डाउनलोड हो गया",
+  "import.template.csvDownloadedDesc": "{entity} डेटा का CSV टेम्पलेट डाउनलोड हो गया है।",
+  "import.template.saveFailed": "टेम्पलेट सहेजा नहीं जा सका",
+  "import.template.saveFailedDesc": "कोई दूसरा फ़ोल्डर चुनें, या फ़ाइल Excel में खुली हो तो बंद करें।"
+}

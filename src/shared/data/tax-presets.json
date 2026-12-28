@@ -1,0 +1,653 @@
+[
+  {
+    "country": "ID",
+    "name": "Indonesia",
+    "taxLabel": "PPN",
+    "taxIdLabel": "NPWP",
+    "ratesAsOf": "2026-01-01",
+    "rounding": "down",
+    "defaultSales": "PPN11",
+    "defaultPurchase": "PPN11",
+    "codes": [
+      {
+        "code": "PPN11",
+        "name": "PPN 11%",
+        "rate": "11",
+        "kind": "both",
+        "isWithholding": false,
+        "outputAccountCode": "2200",
+        "inputAccountCode": "1400"
+      },
+      {
+        "code": "PPN12",
+        "name": "PPN 12%",
+        "rate": "12",
+        "kind": "both",
+        "isWithholding": false,
+        "outputAccountCode": "2200",
+        "inputAccountCode": "1400"
+      },
+      {
+        "code": "PPN0",
+        "name": "PPN 0%",
+        "rate": "0",
+        "kind": "both",
+        "isWithholding": false,
+        "outputAccountCode": "2200",
+        "inputAccountCode": "1400"
+      },
+      {
+        "code": "PPH23",
+        "name": "PPh 23 2%",
+        "rate": "2",
+        "kind": "sales",
+        "isWithholding": true,
+        "outputAccountCode": null,
+        "inputAccountCode": "1420"
+      },
+      {
+        "code": "PPH42",
+        "name": "PPh 4(2)",
+        "rate": "0",
+        "kind": "sales",
+        "isWithholding": true,
+        "outputAccountCode": null,
+        "inputAccountCode": "5810"
+      }
+    ]
+  },
+  {
+    "country": "SG",
+    "name": "Singapore",
+    "taxLabel": "GST",
+    "taxIdLabel": "GST Reg. No.",
+    "ratesAsOf": "2026-01-01",
+    "rounding": "half_up",
+    "defaultSales": "GST9",
+    "defaultPurchase": "GST9",
+    "codes": [
+      {
+        "code": "GST9",
+        "name": "GST 9%",
+        "rate": "9",
+        "kind": "both",
+        "isWithholding": false,
+        "outputAccountCode": "2200",
+        "inputAccountCode": "1400"
+      },
+      {
+        "code": "GST0",
+        "name": "GST 0%",
+        "rate": "0",
+        "kind": "both",
+        "isWithholding": false,
+        "outputAccountCode": "2200",
+        "inputAccountCode": "1400"
+      }
+    ]
+  },
+  {
+    "country": "MY",
+    "name": "Malaysia",
+    "taxLabel": "SST",
+    "taxIdLabel": "SST No.",
+    "ratesAsOf": "2026-01-01",
+    "rounding": "half_up",
+    "defaultSales": "SST10",
+    "defaultPurchase": "SST10",
+    "codes": [
+      {
+        "code": "SST10",
+        "name": "SST 10%",
+        "rate": "10",
+        "kind": "both",
+        "isWithholding": false,
+        "outputAccountCode": "2200",
+        "inputAccountCode": "1400"
+      },
+      {
+        "code": "SST5",
+        "name": "SST 5%",
+        "rate": "5",
+        "kind": "both",
+        "isWithholding": false,
+        "outputAccountCode": "2200",
+        "inputAccountCode": "1400"
+      },
+      {
+        "code": "SVC8",
+        "name": "Service tax 8%",
+        "rate": "8",
+        "kind": "both",
+        "isWithholding": false,
+        "outputAccountCode": "2200",
+        "inputAccountCode": "1400"
+      },
+      {
+        "code": "SVC6",
+        "name": "Service tax 6%",
+        "rate": "6",
+        "kind": "both",
+        "isWithholding": false,
+        "outputAccountCode": "2200",
+        "inputAccountCode": "1400"
+      },
+      {
+        "code": "SST0",
+        "name": "SST 0%",
+        "rate": "0",
+        "kind": "both",
+        "isWithholding": false,
+        "outputAccountCode": "2200",
+        "inputAccountCode": "1400"
+      }
+    ]
+  },
+  {
+    "country": "PH",
+    "name": "Philippines",
+    "taxLabel": "VAT",
+    "taxIdLabel": "TIN",
+    "ratesAsOf": "2026-01-01",
+    "rounding": "half_up",
+    "defaultSales": "VAT12",
+    "defaultPurchase": "VAT12",
+    "codes": [
+      {
+        "code": "VAT12",
+        "name": "VAT 12%",
+        "rate": "12",
+        "kind": "both",
+        "isWithholding": false,
+        "outputAccountCode": "2200",
+        "inputAccountCode": "1400"
+      },
+      {
+        "code": "VAT0",
+        "name": "VAT 0%",
+        "rate": "0",
+        "kind": "both",
+        "isWithholding": false,
+        "outputAccountCode": "2200",
+        "inputAccountCode": "1400"
+      }
+    ]
+  },
+  {
+    "country": "TH",
+    "name": "Thailand",
+    "taxLabel": "VAT",
+    "taxIdLabel": "Tax ID",
+    "ratesAsOf": "2026-01-01",
+    "rounding": "half_up",
+    "defaultSales": "VAT7",
+    "defaultPurchase": "VAT7",
+    "codes": [
+      {
+        "code": "VAT7",
+        "name": "VAT 7%",
+        "rate": "7",
+        "kind": "both",
+        "isWithholding": false,
+        "outputAccountCode": "2200",
+        "inputAccountCode": "1400"
+      },
+      {
+        "code": "VAT0",
+        "name": "VAT 0%",
+        "rate": "0",
+        "kind": "both",
+        "isWithholding": false,
+        "outputAccountCode": "2200",
+        "inputAccountCode": "1400"
+      }
+    ]
+  },
+  {
+    "country": "VN",
+    "name": "Vietnam",
+    "taxLabel": "VAT",
+    "taxIdLabel": "Tax code",
+    "ratesAsOf": "2026-01-01",
+    "rounding": "half_up",
+    "defaultSales": "VAT10",
+    "defaultPurchase": "VAT10",
+    "codes": [
+      {
+        "code": "VAT10",
+        "name": "VAT 10%",
+        "rate": "10",
+        "kind": "both",
+        "isWithholding": false,
+        "outputAccountCode": "2200",
+        "inputAccountCode": "1400"
+      },
+      {
+        "code": "VAT5",
+        "name": "VAT 5%",
+        "rate": "5",
+        "kind": "both",
+        "isWithholding": false,
+        "outputAccountCode": "2200",
+        "inputAccountCode": "1400"
+      },
+      {
+        "code": "VAT0",
+        "name": "VAT 0%",
+        "rate": "0",
+        "kind": "both",
+        "isWithholding": false,
+        "outputAccountCode": "2200",
+        "inputAccountCode": "1400"
+      }
+    ]
+  },
+  {
+    "country": "AU",
+    "name": "Australia",
+    "taxLabel": "GST",
+    "taxIdLabel": "ABN",
+    "ratesAsOf": "2026-01-01",
+    "rounding": "half_up",
+    "defaultSales": "GST10",
+    "defaultPurchase": "GST10",
+    "codes": [
+      {
+        "code": "GST10",
+        "name": "GST 10%",
+        "rate": "10",
+        "kind": "both",
+        "isWithholding": false,
+        "outputAccountCode": "2200",
+        "inputAccountCode": "1400"
+      },
+      {
+        "code": "GSTFREE",
+        "name": "GST-free",
+        "rate": "0",
+        "kind": "both",
+        "isWithholding": false,
+        "outputAccountCode": "2200",
+        "inputAccountCode": "1400"
+      }
+    ]
+  },
+  {
+    "country": "NZ",
+    "name": "New Zealand",
+    "taxLabel": "GST",
+    "taxIdLabel": "GST No.",
+    "ratesAsOf": "2026-01-01",
+    "rounding": "half_up",
+    "defaultSales": "GST15",
+    "defaultPurchase": "GST15",
+    "codes": [
+      {
+        "code": "GST15",
+        "name": "GST 15%",
+        "rate": "15",
+        "kind": "both",
+        "isWithholding": false,
+        "outputAccountCode": "2200",
+        "inputAccountCode": "1400"
+      },
+      {
+        "code": "GST0",
+        "name": "GST 0%",
+        "rate": "0",
+        "kind": "both",
+        "isWithholding": false,
+        "outputAccountCode": "2200",
+        "inputAccountCode": "1400"
+      }
+    ]
+  },
+  {
+    "country": "IN",
+    "name": "India",
+    "taxLabel": "GST",
+    "taxIdLabel": "GSTIN",
+    "ratesAsOf": "2026-01-01",
+    "rounding": "half_up",
+    "defaultSales": "GST18",
+    "defaultPurchase": "GST18",
+    "codes": [
+      {
+        "code": "GST5",
+        "name": "GST 5%",
+        "rate": "5",
+        "kind": "both",
+        "isWithholding": false,
+        "outputAccountCode": "2200",
+        "inputAccountCode": "1400"
+      },
+      {
+        "code": "GST18",
+        "name": "GST 18%",
+        "rate": "18",
+        "kind": "both",
+        "isWithholding": false,
+        "outputAccountCode": "2200",
+        "inputAccountCode": "1400"
+      },
+      {
+        "code": "GST40",
+        "name": "GST 40%",
+        "rate": "40",
+        "kind": "both",
+        "isWithholding": false,
+        "outputAccountCode": "2200",
+        "inputAccountCode": "1400"
+      },
+      {
+        "code": "GST0",
+        "name": "GST 0%",
+        "rate": "0",
+        "kind": "both",
+        "isWithholding": false,
+        "outputAccountCode": "2200",
+        "inputAccountCode": "1400"
+      }
+    ]
+  },
+  {
+    "country": "GB",
+    "name": "United Kingdom",
+    "taxLabel": "VAT",
+    "taxIdLabel": "VAT No.",
+    "ratesAsOf": "2026-01-01",
+    "rounding": "half_up",
+    "defaultSales": "VAT20",
+    "defaultPurchase": "VAT20",
+    "codes": [
+      {
+        "code": "VAT20",
+        "name": "VAT 20%",
+        "rate": "20",
+        "kind": "both",
+        "isWithholding": false,
+        "outputAccountCode": "2200",
+        "inputAccountCode": "1400"
+      },
+      {
+        "code": "VAT5",
+        "name": "VAT 5%",
+        "rate": "5",
+        "kind": "both",
+        "isWithholding": false,
+        "outputAccountCode": "2200",
+        "inputAccountCode": "1400"
+      },
+      {
+        "code": "VAT0",
+        "name": "VAT 0%",
+        "rate": "0",
+        "kind": "both",
+        "isWithholding": false,
+        "outputAccountCode": "2200",
+        "inputAccountCode": "1400"
+      }
+    ]
+  },
+  {
+    "country": "IE",
+    "name": "Ireland",
+    "taxLabel": "VAT",
+    "taxIdLabel": "VAT No.",
+    "ratesAsOf": "2026-01-01",
+    "rounding": "half_up",
+    "defaultSales": "VAT23",
+    "defaultPurchase": "VAT23",
+    "codes": [
+      {
+        "code": "VAT23",
+        "name": "VAT 23%",
+        "rate": "23",
+        "kind": "both",
+        "isWithholding": false,
+        "outputAccountCode": "2200",
+        "inputAccountCode": "1400"
+      },
+      {
+        "code": "VAT135",
+        "name": "VAT 13.5%",
+        "rate": "13.5",
+        "kind": "both",
+        "isWithholding": false,
+        "outputAccountCode": "2200",
+        "inputAccountCode": "1400"
+      },
+      {
+        "code": "VAT9",
+        "name": "VAT 9%",
+        "rate": "9",
+        "kind": "both",
+        "isWithholding": false,
+        "outputAccountCode": "2200",
+        "inputAccountCode": "1400"
+      },
+      {
+        "code": "VAT0",
+        "name": "VAT 0%",
+        "rate": "0",
+        "kind": "both",
+        "isWithholding": false,
+        "outputAccountCode": "2200",
+        "inputAccountCode": "1400"
+      }
+    ]
+  },
+  {
+    "country": "DE",
+    "name": "Germany",
+    "taxLabel": "USt",
+    "taxIdLabel": "USt-IdNr.",
+    "ratesAsOf": "2026-01-01",
+    "rounding": "half_up",
+    "defaultSales": "UST19",
+    "defaultPurchase": "UST19",
+    "codes": [
+      {
+        "code": "UST19",
+        "name": "USt 19%",
+        "rate": "19",
+        "kind": "both",
+        "isWithholding": false,
+        "outputAccountCode": "2200",
+        "inputAccountCode": "1400"
+      },
+      {
+        "code": "UST7",
+        "name": "USt 7%",
+        "rate": "7",
+        "kind": "both",
+        "isWithholding": false,
+        "outputAccountCode": "2200",
+        "inputAccountCode": "1400"
+      },
+      {
+        "code": "UST0",
+        "name": "USt 0%",
+        "rate": "0",
+        "kind": "both",
+        "isWithholding": false,
+        "outputAccountCode": "2200",
+        "inputAccountCode": "1400"
+      }
+    ]
+  },
+  {
+    "country": "FR",
+    "name": "France",
+    "taxLabel": "TVA",
+    "taxIdLabel": "N° TVA",
+    "ratesAsOf": "2026-01-01",
+    "rounding": "half_up",
+    "defaultSales": "TVA20",
+    "defaultPurchase": "TVA20",
+    "codes": [
+      {
+        "code": "TVA20",
+        "name": "TVA 20%",
+        "rate": "20",
+        "kind": "both",
+        "isWithholding": false,
+        "outputAccountCode": "2200",
+        "inputAccountCode": "1400"
+      },
+      {
+        "code": "TVA10",
+        "name": "TVA 10%",
+        "rate": "10",
+        "kind": "both",
+        "isWithholding": false,
+        "outputAccountCode": "2200",
+        "inputAccountCode": "1400"
+      },
+      {
+        "code": "TVA55",
+        "name": "TVA 5.5%",
+        "rate": "5.5",
+        "kind": "both",
+        "isWithholding": false,
+        "outputAccountCode": "2200",
+        "inputAccountCode": "1400"
+      },
+      {
+        "code": "TVA21",
+        "name": "TVA 2.1%",
+        "rate": "2.1",
+        "kind": "both",
+        "isWithholding": false,
+        "outputAccountCode": "2200",
+        "inputAccountCode": "1400"
+      },
+      {
+        "code": "TVA0",
+        "name": "TVA 0%",
+        "rate": "0",
+        "kind": "both",
+        "isWithholding": false,
+        "outputAccountCode": "2200",
+        "inputAccountCode": "1400"
+      }
+    ]
+  },
+  {
+    "country": "NL",
+    "name": "Netherlands",
+    "taxLabel": "BTW",
+    "taxIdLabel": "BTW-id",
+    "ratesAsOf": "2026-01-01",
+    "rounding": "half_up",
+    "defaultSales": "BTW21",
+    "defaultPurchase": "BTW21",
+    "codes": [
+      {
+        "code": "BTW21",
+        "name": "BTW 21%",
+        "rate": "21",
+        "kind": "both",
+        "isWithholding": false,
+        "outputAccountCode": "2200",
+        "inputAccountCode": "1400"
+      },
+      {
+        "code": "BTW9",
+        "name": "BTW 9%",
+        "rate": "9",
+        "kind": "both",
+        "isWithholding": false,
+        "outputAccountCode": "2200",
+        "inputAccountCode": "1400"
+      },
+      {
+        "code": "BTW0",
+        "name": "BTW 0%",
+        "rate": "0",
+        "kind": "both",
+        "isWithholding": false,
+        "outputAccountCode": "2200",
+        "inputAccountCode": "1400"
+      }
+    ]
+  },
+  {
+    "country": "US",
+    "name": "United States",
+    "taxLabel": "Sales tax",
+    "taxIdLabel": "EIN",
+    "ratesAsOf": "2026-01-01",
+    "rounding": "half_up",
+    "defaultSales": null,
+    "defaultPurchase": null,
+    "codes": [
+      {
+        "code": "NOTAX",
+        "name": "No tax",
+        "rate": "0",
+        "kind": "both",
+        "isWithholding": false,
+        "outputAccountCode": "2200",
+        "inputAccountCode": "1400"
+      }
+    ]
+  },
+  {
+    "country": "CA",
+    "name": "Canada",
+    "taxLabel": "GST/HST",
+    "taxIdLabel": "BN",
+    "ratesAsOf": "2026-01-01",
+    "rounding": "half_up",
+    "defaultSales": "GST5",
+    "defaultPurchase": "GST5",
+    "codes": [
+      {
+        "code": "GST5",
+        "name": "GST 5%",
+        "rate": "5",
+        "kind": "both",
+        "isWithholding": false,
+        "outputAccountCode": "2200",
+        "inputAccountCode": "1400"
+      },
+      {
+        "code": "HST13",
+        "name": "HST 13%",
+        "rate": "13",
+        "kind": "both",
+        "isWithholding": false,
+        "outputAccountCode": "2200",
+        "inputAccountCode": "1400"
+      },
+      {
+        "code": "HST14",
+        "name": "HST 14%",
+        "rate": "14",
+        "kind": "both",
+        "isWithholding": false,
+        "outputAccountCode": "2200",
+        "inputAccountCode": "1400"
+      },
+      {
+        "code": "HST15",
+        "name": "HST 15%",
+        "rate": "15",
+        "kind": "both",
+        "isWithholding": false,
+        "outputAccountCode": "2200",
+        "inputAccountCode": "1400"
+      },
+      {
+        "code": "ZERO",
+        "name": "Zero-rated",
+        "rate": "0",
+        "kind": "both",
+        "isWithholding": false,
+        "outputAccountCode": "2200",
+        "inputAccountCode": "1400"
+      }
+    ]
+  }
+]

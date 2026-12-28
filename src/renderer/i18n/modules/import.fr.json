@@ -1,0 +1,20 @@
+{
+  "import.entity.customer": "client",
+  "import.entity.supplier": "fournisseur",
+  "import.entity.item": "article",
+  "import.template.download": "Télécharger le modèle d'importation",
+  "import.template.helperDesc": "Téléchargez le fichier Excel (.xlsx) préformaté contenant des exemples de lignes {entity}.",
+  "import.template.downloadXlsx": "Télécharger le modèle d'importation Excel (.xlsx)",
+  "import.template.button": "Modèle",
+  "import.template.buttonXlsx": "Modèle (.xlsx)",
+  "import.template.excel": "Modèle Excel (.xlsx)",
+  "import.template.excelHint": "Recommandé, conserve la mise en forme",
+  "import.template.csv": "Modèle CSV (.csv)",
+  "import.template.csvHint": "Texte brut séparé par des virgules",
+  "import.template.excelDownloaded": "Modèle Excel téléchargé",
+  "import.template.excelDownloadedDesc": "Le modèle d'exemple {entity} est prêt à être rempli.",
+  "import.template.csvDownloaded": "Modèle CSV téléchargé",
+  "import.template.csvDownloadedDesc": "Le modèle CSV pour les données {entity} a été téléchargé.",
+  "import.template.saveFailed": "Impossible d'enregistrer le modèle",
+  "import.template.saveFailedDesc": "Choisissez un autre dossier ou fermez le fichier s'il est ouvert dans Excel."
+}

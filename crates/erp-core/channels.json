@@ -1,0 +1,2077 @@
+[
+  {
+    "channel": "accounting:closePeriod",
+    "policy": "admin",
+    "scope": "company"
+  },
+  {
+    "channel": "accounting:createAccount",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "accounting:deactivateAccount",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "accounting:getAPAgings",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "accounting:getARAgings",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "accounting:getAccountBalance",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "accounting:getClosedPeriod",
+    "policy": "admin",
+    "scope": "company"
+  },
+  {
+    "channel": "accounting:getJournalEntry",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "accounting:getTrialBalance",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "accounting:listAccounts",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "accounting:listJournalEntries",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "accounting:postJournalEntry",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "accounting:updateAccount",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "accounting:updateJournalEntry",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "app:healthcheck",
+    "policy": "public",
+    "scope": "global"
+  },
+  {
+    "channel": "app:setUiLocale",
+    "policy": "public",
+    "scope": "global"
+  },
+  {
+    "channel": "assets:create",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "assets:dispose",
+    "policy": "admin",
+    "scope": "company"
+  },
+  {
+    "channel": "assets:get",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "assets:list",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "assets:runDepreciation",
+    "policy": "admin",
+    "scope": "company"
+  },
+  {
+    "channel": "assets:update",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "attachments:add",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "attachments:delete",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "attachments:list",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "attachments:open",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "attendance:clockIn",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "attendance:clockOut",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "attendance:delete",
+    "policy": "admin",
+    "scope": "company"
+  },
+  {
+    "channel": "attendance:importPunches",
+    "policy": "admin",
+    "scope": "company"
+  },
+  {
+    "channel": "attendance:list",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "attendance:monthlyReport",
+    "policy": "admin",
+    "scope": "company"
+  },
+  {
+    "channel": "attendance:save",
+    "policy": "admin",
+    "scope": "company"
+  },
+  {
+    "channel": "audit:entities",
+    "policy": "admin",
+    "scope": "company"
+  },
+  {
+    "channel": "audit:list",
+    "policy": "admin",
+    "scope": "company"
+  },
+  {
+    "channel": "auth:autoLogin",
+    "policy": "public",
+    "scope": "global"
+  },
+  {
+    "channel": "auth:createInitialAdmin",
+    "policy": "public",
+    "scope": "global"
+  },
+  {
+    "channel": "auth:getMode",
+    "policy": "public",
+    "scope": "global"
+  },
+  {
+    "channel": "auth:lock",
+    "policy": "public",
+    "scope": "global"
+  },
+  {
+    "channel": "auth:login",
+    "policy": "public",
+    "scope": "global"
+  },
+  {
+    "channel": "auth:logout",
+    "policy": "public",
+    "scope": "global"
+  },
+  {
+    "channel": "auth:needsSetup",
+    "policy": "public",
+    "scope": "global"
+  },
+  {
+    "channel": "auth:validateSession",
+    "policy": "public",
+    "scope": "global"
+  },
+  {
+    "channel": "backup:createNow",
+    "policy": "admin",
+    "scope": "global"
+  },
+  {
+    "channel": "backup:list",
+    "policy": "admin",
+    "scope": "global"
+  },
+  {
+    "channel": "backup:prune",
+    "policy": "admin",
+    "scope": "global"
+  },
+  {
+    "channel": "bank:autoMatch",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "bank:deleteStatementLine",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "bank:importStatement",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "bank:listBookLines",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "bank:listStatement",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "bank:match",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "bank:recordFromStatement",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "bank:summary",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "bank:unmatch",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "boms:create",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "boms:delete",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "boms:explode",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "boms:get",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "boms:list",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "boms:update",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "budget:create",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "budget:delete",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "budget:get",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "budget:list",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "budget:saveLines",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "budget:vsActual",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "cashAccounts:create",
+    "policy": "admin",
+    "scope": "company"
+  },
+  {
+    "channel": "cashAccounts:list",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "cashAccounts:update",
+    "policy": "admin",
+    "scope": "company"
+  },
+  {
+    "channel": "commission:assignCustomers",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "commission:listSalespeople",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "commission:pay",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "commission:report",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "commission:saveSalesperson",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "commission:setInvoiceSalesperson",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "commission:voidPayout",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "companies:create",
+    "policy": "admin",
+    "scope": "global"
+  },
+  {
+    "channel": "companies:list",
+    "policy": "authenticated",
+    "scope": "global"
+  },
+  {
+    "channel": "companies:removeMember",
+    "policy": "admin",
+    "scope": "global"
+  },
+  {
+    "channel": "companies:rename",
+    "policy": "admin",
+    "scope": "global"
+  },
+  {
+    "channel": "companies:switch",
+    "policy": "authenticated",
+    "scope": "global"
+  },
+  {
+    "channel": "company:get",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "company:update",
+    "policy": "admin",
+    "scope": "company"
+  },
+  {
+    "channel": "construction:addChangeOrder",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "construction:billDownPayment",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "construction:deleteBudgetLine",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "construction:deleteChangeOrder",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "construction:get",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "construction:saveBudgetLine",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "crm:completeActivity",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "crm:deleteActivity",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "crm:deleteDeal",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "crm:deleteLead",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "crm:getDeal",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "crm:listActivities",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "crm:listDeals",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "crm:listLeads",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "crm:listStages",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "crm:loseDeal",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "crm:moveDeal",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "crm:saveActivity",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "crm:saveDeal",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "crm:saveLead",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "crm:saveStages",
+    "policy": "admin",
+    "scope": "company"
+  },
+  {
+    "channel": "crm:winDeal",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "currencies:list",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "currencies:setActive",
+    "policy": "admin",
+    "scope": "company"
+  },
+  {
+    "channel": "delivery:create",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "delivery:delete",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "delivery:get",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "delivery:invoice",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "delivery:list",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "delivery:openLines",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "delivery:ship",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "delivery:void",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "einvoice:export",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "einvoice:getConfig",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "einvoice:getPartySettings",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "einvoice:setConfig",
+    "policy": "admin",
+    "scope": "company"
+  },
+  {
+    "channel": "einvoice:setPartySettings",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "einvoice:validate",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "expenses:cancelClaim",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "expenses:decideClaim",
+    "policy": "admin",
+    "scope": "company"
+  },
+  {
+    "channel": "expenses:deleteClaim",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "expenses:getClaim",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "expenses:issueAdvance",
+    "policy": "admin",
+    "scope": "company"
+  },
+  {
+    "channel": "expenses:listAdvances",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "expenses:listCategories",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "expenses:listClaims",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "expenses:payClaim",
+    "policy": "admin",
+    "scope": "company"
+  },
+  {
+    "channel": "expenses:returnAdvance",
+    "policy": "admin",
+    "scope": "company"
+  },
+  {
+    "channel": "expenses:saveCategory",
+    "policy": "admin",
+    "scope": "company"
+  },
+  {
+    "channel": "expenses:saveClaim",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "expenses:submitClaim",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "expenses:voidAdvance",
+    "policy": "admin",
+    "scope": "company"
+  },
+  {
+    "channel": "expenses:voidClaim",
+    "policy": "admin",
+    "scope": "company"
+  },
+  {
+    "channel": "files:saveAs",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "fx:listRates",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "fx:quote",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "fx:refresh",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "fx:setRate",
+    "policy": "admin",
+    "scope": "company"
+  },
+  {
+    "channel": "hr:getConfig",
+    "policy": "admin",
+    "scope": "company"
+  },
+  {
+    "channel": "hr:listEmployeeLinks",
+    "policy": "admin",
+    "scope": "company"
+  },
+  {
+    "channel": "hr:me",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "hr:setConfig",
+    "policy": "admin",
+    "scope": "company"
+  },
+  {
+    "channel": "hr:setEmployeeUser",
+    "policy": "admin",
+    "scope": "company"
+  },
+  {
+    "channel": "import:deleteMapping",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "import:listMappings",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "import:pickFile",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "import:previewRows",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "import:run",
+    "policy": "admin",
+    "scope": "company"
+  },
+  {
+    "channel": "import:saveMapping",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "inventory:createAdjustment",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "inventory:createItem",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "inventory:createTransfer",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "inventory:createWarehouse",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "inventory:deleteTransfer",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "inventory:getAdjustment",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "inventory:getDefaultWarehouse",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "inventory:getStockCard",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "inventory:getStockLevel",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "inventory:getTransfer",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "inventory:issueStock",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "inventory:listAdjustments",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "inventory:listItems",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "inventory:listStockLevels",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "inventory:listStockMovements",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "inventory:listTransfers",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "inventory:listWarehouses",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "inventory:postAdjustment",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "inventory:postTransfer",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "inventory:receiveStock",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "inventory:softDeleteItem",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "inventory:updateAdjustment",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "inventory:updateItem",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "inventory:updateTransfer",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "inventory:updateWarehouse",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "landedCosts:create",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "landedCosts:delete",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "landedCosts:get",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "landedCosts:list",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "landedCosts:post",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "landedCosts:update",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "landedCosts:void",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "leave:cancelRequest",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "leave:createRequest",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "leave:decideRequest",
+    "policy": "admin",
+    "scope": "company"
+  },
+  {
+    "channel": "leave:getBalances",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "leave:listRequests",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "leave:listTypes",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "leave:saveTypes",
+    "policy": "admin",
+    "scope": "company"
+  },
+  {
+    "channel": "leave:setEntitlement",
+    "policy": "admin",
+    "scope": "company"
+  },
+  {
+    "channel": "lots:forDocument",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "lots:get",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "lots:getItemSettings",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "lots:list",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "lots:setDocumentLots",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "lots:setItemSettings",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "lots:suggest",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "lots:trace",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "mail:getSettings",
+    "policy": "admin",
+    "scope": "company"
+  },
+  {
+    "channel": "mail:listLog",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "mail:send",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "mail:setSettings",
+    "policy": "admin",
+    "scope": "company"
+  },
+  {
+    "channel": "mail:status",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "mail:test",
+    "policy": "admin",
+    "scope": "company"
+  },
+  {
+    "channel": "masters:getCustomerSummary",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "masters:getSupplierSummary",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "masters:listCustomers",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "masters:listSuppliers",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "masters:saveCustomer",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "masters:saveSupplier",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "masters:softDeleteCustomer",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "masters:softDeleteSupplier",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "notifications:list",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "offsite:configure",
+    "policy": "admin",
+    "scope": "global"
+  },
+  {
+    "channel": "offsite:copyNow",
+    "policy": "admin",
+    "scope": "global"
+  },
+  {
+    "channel": "offsite:disable",
+    "policy": "admin",
+    "scope": "global"
+  },
+  {
+    "channel": "offsite:getStatus",
+    "policy": "admin",
+    "scope": "global"
+  },
+  {
+    "channel": "offsite:pickBackupFile",
+    "policy": "admin",
+    "scope": "global"
+  },
+  {
+    "channel": "offsite:pickFolder",
+    "policy": "admin",
+    "scope": "global"
+  },
+  {
+    "channel": "offsite:restoreFromFile",
+    "policy": "admin",
+    "scope": "global"
+  },
+  {
+    "channel": "onboarding:getStatus",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "payroll:calculateThr",
+    "policy": "admin",
+    "scope": "company"
+  },
+  {
+    "channel": "payroll:createEmployee",
+    "policy": "admin",
+    "scope": "company"
+  },
+  {
+    "channel": "payroll:createLoan",
+    "policy": "admin",
+    "scope": "company"
+  },
+  {
+    "channel": "payroll:createRun",
+    "policy": "admin",
+    "scope": "company"
+  },
+  {
+    "channel": "payroll:deleteRun",
+    "policy": "admin",
+    "scope": "company"
+  },
+  {
+    "channel": "payroll:getConfig",
+    "policy": "admin",
+    "scope": "company"
+  },
+  {
+    "channel": "payroll:getRun",
+    "policy": "admin",
+    "scope": "company"
+  },
+  {
+    "channel": "payroll:getScheme",
+    "policy": "admin",
+    "scope": "company"
+  },
+  {
+    "channel": "payroll:listEmployees",
+    "policy": "admin",
+    "scope": "company"
+  },
+  {
+    "channel": "payroll:listLoans",
+    "policy": "admin",
+    "scope": "company"
+  },
+  {
+    "channel": "payroll:listRuns",
+    "policy": "admin",
+    "scope": "company"
+  },
+  {
+    "channel": "payroll:postRun",
+    "policy": "admin",
+    "scope": "company"
+  },
+  {
+    "channel": "payroll:setConfig",
+    "policy": "admin",
+    "scope": "company"
+  },
+  {
+    "channel": "payroll:setScheme",
+    "policy": "admin",
+    "scope": "company"
+  },
+  {
+    "channel": "payroll:updateEmployee",
+    "policy": "admin",
+    "scope": "company"
+  },
+  {
+    "channel": "payroll:updateLine",
+    "policy": "admin",
+    "scope": "company"
+  },
+  {
+    "channel": "payroll:voidLoan",
+    "policy": "admin",
+    "scope": "company"
+  },
+  {
+    "channel": "payroll:voidRun",
+    "policy": "admin",
+    "scope": "company"
+  },
+  {
+    "channel": "pos:closeShift",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "pos:currentShift",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "pos:findItems",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "pos:listShiftSales",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "pos:listShifts",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "pos:openShift",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "pos:scannerStatus",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "pos:sell",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "pricing:assignCustomers",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "pricing:deleteList",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "pricing:getList",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "pricing:listLists",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "pricing:quote",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "pricing:saveList",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "pricing:setItems",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "production:createWorkOrders",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "production:plan",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "projects:addExpense",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "projects:billMilestone",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "projects:billProgress",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "projects:create",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "projects:deleteTask",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "projects:get",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "projects:issueMaterial",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "projects:linkDocument",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "projects:list",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "projects:recordWithholding",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "projects:releaseRetention",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "projects:saveTask",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "projects:unlinkDocument",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "projects:update",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "projects:voidCost",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "purchaseRequests:approve",
+    "policy": "admin",
+    "scope": "company"
+  },
+  {
+    "channel": "purchaseRequests:cancel",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "purchaseRequests:create",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "purchaseRequests:delete",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "purchaseRequests:getConfig",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "purchaseRequests:list",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "purchaseRequests:order",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "purchaseRequests:reject",
+    "policy": "admin",
+    "scope": "company"
+  },
+  {
+    "channel": "purchaseRequests:setConfig",
+    "policy": "admin",
+    "scope": "company"
+  },
+  {
+    "channel": "purchaseRequests:submit",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "purchaseRequests:update",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "purchasing:createDebitNote",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "purchasing:createPurchaseOrder",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "purchasing:createVendorBill",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "purchasing:deletePurchaseOrder",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "purchasing:deleteVendorBill",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "purchasing:generateBillPdf",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "purchasing:getAPAgings",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "purchasing:getDebitNote",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "purchasing:getPurchaseOrder",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "purchasing:getReturnableLines",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "purchasing:getSupplierStatement",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "purchasing:getVendorBill",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "purchasing:listBillPayments",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "purchasing:listDebitNotes",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "purchasing:listOpenBills",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "purchasing:listPurchaseOrders",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "purchasing:listVendorBills",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "purchasing:postDebitNote",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "purchasing:postVendorBill",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "purchasing:recordPaymentMade",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "purchasing:recordSupplierPayment",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "purchasing:updatePurchaseOrder",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "purchasing:updatePurchaseOrderStatus",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "purchasing:updateVendorBill",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "purchasing:voidDebitNote",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "purchasing:voidPaymentMade",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "purchasing:voidVendorBill",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "receipts:bill",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "receipts:create",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "receipts:delete",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "receipts:get",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "receipts:list",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "receipts:openLines",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "receipts:receive",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "receipts:void",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "recurring:create",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "recurring:delete",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "recurring:list",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "recurring:runDue",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "recurring:update",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "region:apply",
+    "policy": "admin",
+    "scope": "company"
+  },
+  {
+    "channel": "region:get",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "reorder:createPurchaseOrders",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "reorder:deleteRule",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "reorder:listRules",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "reorder:saveRule",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "reorder:suggestions",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "reports:agingByParty",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "reports:balanceSheet",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "reports:cashFlow",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "reports:dashboardSummary",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "reports:exportEfaktur",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "reports:generalLedger",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "reports:ppnSummary",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "reports:print",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "reports:profitLoss",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "reports:purchasesBySupplier",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "reports:salesByCustomer",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "reports:salesByItem",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "reports:salesByPeriod",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "reports:toPdf",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "restore:lastResult",
+    "policy": "admin",
+    "scope": "global"
+  },
+  {
+    "channel": "restore:listPending",
+    "policy": "admin",
+    "scope": "global"
+  },
+  {
+    "channel": "restore:request",
+    "policy": "admin",
+    "scope": "global"
+  },
+  {
+    "channel": "sales:createCreditNote",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "sales:createInvoice",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "sales:createOrder",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "sales:createQuote",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "sales:deleteInvoice",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "sales:deleteOrder",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "sales:deleteQuote",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "sales:generateInvoicePdf",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "sales:getARAgings",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "sales:getCreditNote",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "sales:getCustomerStatement",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "sales:getInvoice",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "sales:getOrder",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "sales:getQuote",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "sales:getReturnableLines",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "sales:listCreditNotes",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "sales:listInvoicePayments",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "sales:listInvoices",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "sales:listOpenInvoices",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "sales:listOrders",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "sales:listQuotes",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "sales:postCreditNote",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "sales:postInvoice",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "sales:recordCustomerReceipt",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "sales:recordPayment",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "sales:updateInvoice",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "sales:updateOrder",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "sales:updateOrderStatus",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "sales:updateQuote",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "sales:updateQuoteStatus",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "sales:voidCreditNote",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "sales:voidInvoice",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "sales:voidPayment",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "search:global",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "sequences:list",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "sequences:peek",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "sequences:update",
+    "policy": "admin",
+    "scope": "company"
+  },
+  {
+    "channel": "services:billRetainer",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "services:billTime",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "services:deleteTime",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "services:get",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "services:logTime",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "services:saveMember",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "settings:get",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "settings:set",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "support:generateBundle",
+    "policy": "admin",
+    "scope": "global"
+  },
+  {
+    "channel": "taxes:list",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "taxes:presets",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "taxes:save",
+    "policy": "admin",
+    "scope": "company"
+  },
+  {
+    "channel": "taxes:setDefaults",
+    "policy": "admin",
+    "scope": "company"
+  },
+  {
+    "channel": "trash:list",
+    "policy": "admin",
+    "scope": "company"
+  },
+  {
+    "channel": "trash:restore",
+    "policy": "admin",
+    "scope": "company"
+  },
+  {
+    "channel": "updates:getStatus",
+    "policy": "authenticated",
+    "scope": "global"
+  },
+  {
+    "channel": "updates:install",
+    "policy": "admin",
+    "scope": "global"
+  },
+  {
+    "channel": "users:create",
+    "policy": "admin",
+    "scope": "global"
+  },
+  {
+    "channel": "users:list",
+    "policy": "admin",
+    "scope": "global"
+  },
+  {
+    "channel": "users:resetPassword",
+    "policy": "admin",
+    "scope": "global"
+  },
+  {
+    "channel": "users:update",
+    "policy": "admin",
+    "scope": "global"
+  },
+  {
+    "channel": "workOrders:complete",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "workOrders:create",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "workOrders:delete",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "workOrders:explode",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "workOrders:get",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "workOrders:list",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "workOrders:update",
+    "policy": "authenticated",
+    "scope": "company"
+  },
+  {
+    "channel": "workOrders:void",
+    "policy": "authenticated",
+    "scope": "company"
+  }
+]

@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <!--
+      Content-Security-Policy (mirrors buildCspHeader() in src/main/window.ts).
+      The header CSP is not applied to file:// loads in packaged builds, so
+      this meta tag is the policy that actually protects production.
+      The single sha256 source is the @vitejs/plugin-react@5.2.0 dev
+      Fast-Refresh preamble (an inline script that only exists under the
+      dev server); it matches nothing in a production bundle. If the plugin
+      is upgraded and dev shows a CSP error for the preamble, update the hash.
+      Fonts ship with the app (the @fontsource-variable imports in main.tsx);
+      nothing is loaded from the internet.
+    -->
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; script-src 'self' 'sha256-Z2/iFzh9VMlVkEOar1f/oSHWwQk3ve1qk/C2WdsC4Xk='; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data: blob:; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'"
+    />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>CodeWorks ERP</title>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="./src/main.tsx"></script>
+  </body>
+</html>
