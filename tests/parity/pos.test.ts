@@ -1191,7 +1191,9 @@ describe.each(BACKENDS)('pos ($name backend)', (backend) => {
         const before = await snapshot()
         const res = await call('pos:scannerStatus', {}, STAFF_WINDOW)
         // The devices differ per computer; scanner.rs tests the reading itself.
-        expect(res).toMatchObject({ ok: true, supported: process.platform === 'win32' })
+        // Windows keeps no list where no USB or Bluetooth keyboard was ever used.
+        expect(res).toMatchObject({ ok: true, supported: expect.any(Boolean) })
+        if (process.platform !== 'win32') expect(res.supported).toBe(false)
         const devices = res.devices as Array<{ id: string; connection: string }>
         expect(new Set(devices.map((d) => d.id)).size).toBe(devices.length)
         for (const d of devices) {

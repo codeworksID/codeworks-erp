@@ -37,7 +37,7 @@ import {
   STAFF_WINDOW,
   signInBoth,
 } from './fixtures'
-import { BACKENDS, type Backend, T0 } from './harness'
+import { BACKENDS, type Backend, login, STAFF, T0 } from './harness'
 
 interface Entry {
   id: string
@@ -832,6 +832,8 @@ describe.each(BACKENDS)('notifications corners ($name backend)', (backend) => {
         at: T0,
       })
       await backend.setNow(localMidnight('2027-01-16') - 1)
+      // Local midnight can be more than a session (12 hours) after T0.
+      await login(backend, STAFF, STAFF_WINDOW)
       expect((await list(backend)).recurringDue).toBeUndefined()
       await backend.setNow(localMidnight('2027-01-16'))
       expect((await list(backend)).recurringDue?.entries.map((e) => e.dateUtc)).toEqual([
