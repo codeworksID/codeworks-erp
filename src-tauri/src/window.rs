@@ -43,6 +43,9 @@ fn is_own_page(url: &Url) -> bool {
         (url.scheme(), url.host_str()),
         ("http" | "https", Some("tauri.localhost")) | ("tauri", _)
     );
+    // macOS asks for frames too. A page the app wrote itself, such as the
+    // preview of an invoice, has this address; no window can go there.
+    let own = own || url.as_str() == "about:srcdoc";
     own || (cfg!(debug_assertions) && url.host_str() == Some("localhost"))
 }
 
@@ -419,6 +422,21 @@ fn message_box(title: &str, message: &str, ask: bool) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_the_apps_own_pages_open() {
+        let own = |url: &str| is_own_page(&Url::parse(url).expect("url"));
+        for url in [
+            "tauri://localhost/",
+            "http://tauri.localhost/",
+            "about:srcdoc",
+        ] {
+            assert!(own(url), "{url}");
+        }
+        for url in ["https://example.com/", "file:///etc/hosts", "about:blank"] {
+            assert!(!own(url), "{url}");
+        }
+    }
 
     #[test]
     fn the_window_never_lies_behind_the_taskbar() {

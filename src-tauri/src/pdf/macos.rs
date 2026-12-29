@@ -20,9 +20,11 @@ use objc2_web_kit::WKWebView;
 
 const POINTS_PER_MM: f64 = 72.0 / 25.4;
 
-/// WebKit lays a page out 1.25 times as wide as the paper and shrinks it to fit,
-/// which prints a CSS inch as 0.8 * 96 points. This makes it 72 again.
-const TRUE_SIZE: f64 = 0.75 / 0.8;
+/// WebKit prints a CSS inch as 0.8 * 96 points. This makes it 72 again. The
+/// scaling factor of the print job would do that too, but it leaves the lines
+/// as short as before. The padding keeps borders at the right edge, which
+/// rounding would cut off.
+const TRUE_SIZE: &str = "<style>html{zoom:0.9375;padding-right:2px}</style>";
 
 /// The sheet a document asks for, in points.
 #[derive(Debug, Clone, PartialEq)]
@@ -44,7 +46,8 @@ impl Default for Paper {
     }
 }
 
-/// The document without its `@page` rule, and the paper that rule describes.
+/// The document in its true size and without its `@page` rule, and the paper
+/// that rule describes.
 pub fn paper(html: &str) -> (String, Paper) {
     let mut paper = Paper::default();
     // Only in the style sheet: a note may say "@page" too.
@@ -56,7 +59,7 @@ pub fn paper(html: &str) -> (String, Paper) {
         Some((start, open, close))
     });
     let Some((start, open, close)) = rule else {
-        return (html.to_string(), paper);
+        return (format!("{html}{TRUE_SIZE}"), paper);
     };
     for declaration in html[open + 1..close].split(';') {
         let Some((name, value)) = declaration.split_once(':') else {
@@ -84,7 +87,8 @@ pub fn paper(html: &str) -> (String, Paper) {
             _ => {}
         }
     }
-    (format!("{}{}", &html[..start], &html[close + 1..]), paper)
+    let html = format!("{}{}{TRUE_SIZE}", &html[..start], &html[close + 1..]);
+    (html, paper)
 }
 
 /// The names the document designer offers. Anything else is not valid CSS there
@@ -190,7 +194,6 @@ pub fn print(
     info.setVerticallyCentered(false);
     info.setHorizontalPagination(NSPrintingPaginationMode::Automatic);
     info.setVerticalPagination(NSPrintingPaginationMode::Automatic);
-    info.setScalingFactor(TRUE_SIZE);
     let url = NSURL::fileURLWithPath(&NSString::from_str(&file.to_string_lossy()));
     // SAFETY: a URL is what this key takes.
     unsafe {
@@ -236,7 +239,10 @@ mod tests {
     fn the_page_rule_moves_from_the_document_to_the_job() {
         let page = |rule: &str| paper(&format!("<style>a{{}} {rule} b{{}}</style><p>@page</p>"));
         let (html, sheet) = page("@page { size: A4 landscape;\n margin: 12mm 15mm 15mm 20mm; }");
-        assert_eq!(html, "<style>a{}  b{}</style><p>@page</p>");
+        assert_eq!(
+            html,
+            format!("<style>a{{}}  b{{}}</style><p>@page</p>{TRUE_SIZE}")
+        );
         assert_eq!((sheet.width, sheet.height), (842.0, 595.0));
         let mm: Vec<i64> = sheet
             .margins
@@ -258,7 +264,10 @@ mod tests {
     #[test]
     fn a_document_without_a_page_rule_is_left_alone() {
         for html in ["<p>@page { size: A5 }</p>", "<style>a{}</style>", ""] {
-            assert_eq!(paper(html), (html.to_string(), Paper::default()));
+            assert_eq!(
+                paper(html),
+                (format!("{html}{TRUE_SIZE}"), Paper::default())
+            );
         }
     }
 }
