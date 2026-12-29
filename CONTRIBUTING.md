@@ -6,12 +6,13 @@ is built with, and what to check before you send a change.
 ## Set up
 
 CodeWorks ERP is one app: React screens in a Tauri 2 window, with a backend in Rust. You
-develop it on Windows 10 or 11, 64-bit. You need:
+develop it on Windows 10 or 11, 64-bit, or on a Mac. You need:
 
 - **Node.js** 20.19 or newer in the 20 line, or 22.12 or newer, with npm.
 - **Rust**, through [rustup](https://rustup.rs). `rust-toolchain.toml` picks the version.
-- **Microsoft C++ Build Tools** with the "Desktop development with C++" workload.
-- **Microsoft Edge WebView2**. Windows 11 includes it.
+- On Windows, **Microsoft C++ Build Tools** with the "Desktop development with C++" workload.
+- On Windows, **Microsoft Edge WebView2**. Windows 11 includes it.
+- On a Mac, **Xcode** or its command line tools (`xcode-select --install`).
 
 ```bash
 npm ci
@@ -22,7 +23,8 @@ The first `npm run dev` compiles the Rust code, so it takes longer than the next
 app then opens at the first-run setup: there is no default account and no demo data.
 
 A development build keeps its data in `%APPDATA%\com.codeworks.erp.dev`, apart from an
-installed copy. To start over, close the app and delete that folder. Set `ERP_DATA_DIR` to
+installed copy. On a Mac that is `~/Library/Application Support/com.codeworks.erp.dev`, and
+macOS may ask for the keychain after you change the Rust code. To start over, close the app and delete that folder. Set `ERP_DATA_DIR` to
 use another folder; only development builds read it.
 
 ## Before you open a pull request
@@ -43,7 +45,7 @@ language is missing a key.
 | Command | What it does |
 | --- | --- |
 | `npm run dev` | Starts the app in development, with hot reload for the screens |
-| `npm run dist` | Builds the Windows installer |
+| `npm run dist` | Builds the Windows installer, or on a Mac the disk image |
 | `npm run typecheck` | `tsc --noEmit` (strict + `exactOptionalPropertyTypes`) |
 | `npm test` | Vitest: the screens and shared code. Needs no Rust |
 | `npm run test:watch` | Vitest in watch mode |
@@ -58,7 +60,7 @@ language is missing a key.
 
 | Layer | Choice |
 | --- | --- |
-| Desktop shell | **Tauri 2** with WebView2, in `src-tauri/` |
+| Desktop shell | **Tauri 2** with WebView2 (Windows) or WebKit (macOS), in `src-tauri/` |
 | Backend | **Rust**, in `crates/erp-core/` |
 | Screens | **React 19** + TypeScript, Tailwind CSS, Radix UI primitives, built with Vite |
 | Data | **SQLite** through `rusqlite` (WAL mode), one file per company |

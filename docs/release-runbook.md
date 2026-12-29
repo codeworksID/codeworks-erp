@@ -1,6 +1,6 @@
 # Release runbook
 
-How to make and publish a Windows release. Releases are unsigned and have no automatic
+How to make and publish a release for Windows, and [for the Mac](#mac). Releases are unsigned and have no automatic
 updates yet; see [signing.md](signing.md) for both.
 
 ## 1. Before building
@@ -106,6 +106,46 @@ gh release create v0.2.0 ".\release\CodeWorks-ERP-0.2.0-x64.exe" `
 ```
 
 Then download the file from the release page and check that it installs.
+
+## Mac
+
+Build on a Mac, from the same commit as the Windows installer. You need Xcode, and Rust for
+both kinds of Mac:
+
+```bash
+rustup target add aarch64-apple-darwin x86_64-apple-darwin
+npm ci
+npm run dist
+```
+
+This writes `release/CodeWorks-ERP-<version>-mac.dmg`, one file for Apple silicon and Intel,
+for macOS 13.3 or later. Finder arranges the window of the disk image, so macOS may ask to
+allow that; with `CI=true` it is skipped. Sign and notarize it before giving it to customers,
+see [signing.md](signing.md#sign-and-notarize-the-mac-app).
+
+Test it on another Mac, with the file downloaded from the internet, and once on an Intel Mac:
+
+- [ ] It opens without a warning about the developer.
+- [ ] Set up a company, close the app and open it again: the password still works.
+- [ ] Print an invoice: it opens in Preview, with the right paper size.
+- [ ] Email settings save the password.
+- [ ] With an unsaved invoice, Cmd+Q and Quit in the Dock ask first.
+- [ ] Install the new version over the old one: the data is there, and macOS does not ask for
+      the keychain.
+- [ ] Restore a backup made on Windows.
+
+Add it to the release:
+
+```bash
+gh release upload v<version> release/CodeWorks-ERP-<version>-mac.dmg --repo <owner>/<repo>
+```
+
+With the first Mac release, also change the places that say Windows only: `README.md`,
+`docs/first-run.md`, the guides in `docs/onboarding/`, and `website/lib/dict/`.
+
+The Mac app keeps its data in `~/Library/Application Support/com.codeworks.erp.desktop`.
+Deleting the app keeps it. It does not import from 0.1.0, which was for Windows only, and it
+cannot show which barcode scanner is connected. Scanning itself works like typing.
 
 ## 5. If a release is bad
 

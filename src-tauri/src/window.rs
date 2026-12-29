@@ -220,7 +220,61 @@ fn build(
             "try { if (!localStorage.getItem('erp.setup.moved')) { localStorage.setItem('erp.setup.moved', '1'); localStorage.setItem('erp.setup.pending', '1') } } catch {}",
         );
     }
+    // WebKit's own menu offers to reload the page. `harden` is the Windows way.
+    if cfg!(all(target_os = "macos", not(debug_assertions))) {
+        window = window.initialization_script(
+            "addEventListener('contextmenu', (event) => event.preventDefault())",
+        );
+    }
     window.build()
+}
+
+/// Quit in the menu, Cmd+Q, Quit in the Dock and logging out end a Mac app
+/// without closing its window, so nobody would ask about unsaved changes. Close
+/// the window instead: that asks, and the app ends with its last window.
+#[cfg(target_os = "macos")]
+pub fn ask_before_quitting(app: &AppHandle) {
+    use objc2::ffi::class_addMethod;
+    use objc2::runtime::{AnyObject, Imp, Sel};
+    use objc2::{sel, MainThreadMarker};
+    use objc2_app_kit::NSApplication;
+    use std::sync::OnceLock;
+
+    static APP: OnceLock<AppHandle> = OnceLock::new();
+    const CANCEL: usize = 0;
+    const NOW: usize = 1;
+
+    extern "C-unwind" fn should_terminate(_: &AnyObject, _: Sel, _: &AnyObject) -> usize {
+        match APP.get().and_then(|app| app.get_webview_window("main")) {
+            Some(window) if window.close().is_ok() => CANCEL,
+            _ => NOW,
+        }
+    }
+
+    let _ = APP.set(app.clone());
+    let _ = app.run_on_main_thread(|| {
+        let Some(main) = MainThreadMarker::new() else {
+            return;
+        };
+        let Some(delegate) = NSApplication::sharedApplication(main).delegate() else {
+            return;
+        };
+        let delegate: &AnyObject = (*delegate).as_ref();
+        // SAFETY: the function has the signature of `applicationShouldTerminate:`,
+        // which "Q@:@" describes. Nothing is replaced if the class has its own.
+        unsafe {
+            let method = std::mem::transmute::<
+                extern "C-unwind" fn(&AnyObject, Sel, &AnyObject) -> usize,
+                Imp,
+            >(should_terminate);
+            class_addMethod(
+                std::ptr::from_ref(delegate.class()).cast_mut(),
+                sel!(applicationShouldTerminate:),
+                method,
+                c"Q@:@".as_ptr(),
+            );
+        }
+    });
 }
 
 /// Tauri keeps a hidden window that carries its events. Programs that ask every
@@ -293,7 +347,7 @@ fn harden(window: &tauri::WebviewWindow) {
 }
 
 /// Tell the person why the app cannot start. There may be no window yet, so
-/// this is a plain Windows message box.
+/// this is a plain message box of the system.
 pub fn show_start_error(message: &str) {
     message_box("CodeWorks ERP could not start", message, false);
 }
@@ -320,7 +374,41 @@ fn message_box(title: &str, message: &str, ask: bool) -> bool {
         // SAFETY: both strings outlive the call, which blocks until closed.
         unsafe { MessageBoxW(None, &text, &title, style) == IDYES }
     }
-    #[cfg(not(windows))]
+    #[cfg(target_os = "macos")]
+    {
+        use objc2_core_foundation::{CFString, CFUserNotification};
+        /// `kCFUserNotificationStopAlertLevel` and `...CautionAlertLevel`.
+        const STOP: usize = 0;
+        const CAUTION: usize = 2;
+        /// `kCFUserNotificationDefaultResponse`: the first button.
+        const FIRST: usize = 0;
+        let (level, first, second) = if ask {
+            (CAUTION, "Yes", Some(CFString::from_str("No")))
+        } else {
+            (STOP, "OK", None)
+        };
+        let mut answer = usize::MAX;
+        // SAFETY: works without a running event loop and from any thread, and
+        // blocks until closed. `answer` outlives the call.
+        let shown = unsafe {
+            CFUserNotification::display_alert(
+                0.0,
+                level,
+                None,
+                None,
+                None,
+                Some(&CFString::from_str(title)),
+                Some(&CFString::from_str(message)),
+                Some(&CFString::from_str(first)),
+                second.as_deref(),
+                None,
+                &mut answer,
+            )
+        };
+        // The low two bits name the button.
+        ask && shown == 0 && answer & 3 == FIRST
+    }
+    #[cfg(not(any(windows, target_os = "macos")))]
     {
         let _ = ask;
         eprintln!("{title}: {message}");

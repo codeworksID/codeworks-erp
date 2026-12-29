@@ -16,6 +16,7 @@ import {
 } from '@renderer/components/ui/dialog'
 import { Input } from '@renderer/components/ui/input'
 import { MoneyInput } from '@renderer/components/ui/money-input'
+import { MonthInput } from '@renderer/components/ui/month-input'
 import {
   Select,
   SelectContent,
@@ -111,10 +112,9 @@ export function AssetsPage() {
         <div className="flex flex-wrap items-center gap-2">
           {isAdmin && (
             <>
-              <Input
-                type="month"
+              <MonthInput
                 value={through}
-                onChange={(e) => setThrough(e.target.value)}
+                onValueChange={setThrough}
                 className="w-40"
                 aria-label={t('assets.through')}
                 data-testid="assets-through"

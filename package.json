@@ -1,7 +1,7 @@
 {
   "name": "erp-desktop",
   "version": "0.2.0",
-  "description": "CodeWorks ERP - free, open-source ERP for small businesses on Windows",
+  "description": "CodeWorks ERP - free, open-source ERP for small businesses on Windows and macOS",
   "scripts": {
     "dev": "tauri dev",
     "build": "tauri build --no-bundle",

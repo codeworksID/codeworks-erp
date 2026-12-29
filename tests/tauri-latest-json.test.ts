@@ -62,6 +62,24 @@ describe('tauri-latest-json.mjs', () => {
     expect(at).toBeLessThanOrEqual(after)
   })
 
+  it('serves one Mac archive to both kinds of Mac', () => {
+    const sig = join(dir, 'setup.exe.sig')
+    const macSig = join(dir, 'mac.app.tar.gz.sig')
+    const out = join(dir, 'latest.json')
+    writeFileSync(sig, SIGNATURE)
+    writeFileSync(macSig, 'bWFj\n')
+    const macUrl = URL.replace('_x64-setup.exe', '-universal.app.tar.gz')
+    expect(run(['1.4.0', URL, sig, out, macUrl]).status).toBe(1)
+    expect(existsSync(out)).toBe(false)
+    expect(run(['1.4.0', URL, sig, out, macUrl, macSig]).status).toBe(0)
+    const mac = { signature: 'bWFj', url: macUrl }
+    expect(JSON.parse(readFileSync(out, 'utf8')).platforms).toEqual({
+      'windows-x86_64': { signature: SIGNATURE, url: URL },
+      'darwin-aarch64': mac,
+      'darwin-x86_64': mac,
+    })
+  })
+
   it('exits 1 and writes nothing when an argument is missing', () => {
     // The script must exist: node also exits 1 for a missing file.
     expect(existsSync(SCRIPT)).toBe(true)
