@@ -1,6 +1,7 @@
 //! Secrets locked to this user of this computer: DPAPI on Windows, a key in
 //! the login keychain on macOS.
 
+#[cfg(not(windows))]
 use erp_core::error::CoreError;
 
 pub const AVAILABLE: bool = cfg!(any(windows, target_os = "macos"));

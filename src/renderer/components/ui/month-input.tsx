@@ -53,7 +53,7 @@ function MonthLists({
   const named = (part: string) => (label ? `${label}: ${part}` : part)
 
   return (
-    <div className={cn('flex gap-1', className, 'w-full min-w-60')}>
+    <div className={cn('flex gap-1', className, 'w-60')}>
       <Select
         value={month}
         onValueChange={(next) => onValueChange(`${year}-${next}`)}
