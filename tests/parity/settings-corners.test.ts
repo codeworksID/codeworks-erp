@@ -1,7 +1,7 @@
 /**
  * Parity — corner cases for settings, company profile and numbering.
  *
- * Runs against the TypeScript backend (oracle) and the Rust port.
+ * Runs against the Rust core.
  *
  * Length rules: the request schemas (zod 4) count Unicode code points; the
  * app's own checks (`value.length`, the 1,000,000 cap, the 60-character
@@ -15,7 +15,7 @@
  * profile clean-up, numbering resets, token replacement order, every
  * table-backed document type, and numbering updates that always write.
  */
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import {
   ADMIN_WINDOW,
   insertBill,
@@ -31,8 +31,6 @@ import {
   signInBoth,
 } from './fixtures'
 import { BACKENDS, type Backend, T0 } from './harness'
-
-vi.mock('electron', async () => (await import('./electron-mock')).electronMock)
 
 const E = '😀'
 

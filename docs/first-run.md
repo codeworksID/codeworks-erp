@@ -1,14 +1,14 @@
 # First-run walkthrough
 
 > Audience: the operator installing CodeWorks ERP on a fresh Windows machine.
-> The screenshots show the Indonesian interface (the default locale); the
+> The screenshots show the Indonesian interface; the
 > English UI is identical. Ringkasan Bahasa Indonesia ada di bagian bawah.
 
 There are four steps between "double-click the installer" and "your first
 invoice":
 
 1. Install
-2. Launch and watch the first-boot seed
+2. Launch the app
 3. Create the first admin user (no default password!)
 4. Sign in and create your first customer, item, and invoice
 
@@ -16,23 +16,25 @@ invoice":
 
 ## Step 1: Install
 
-Run `CodeWorks-ERP-0.1.0-x64.exe` (the NSIS installer) and follow the wizard.
-V1 is **Windows-first**: macOS and Linux builds exist only as CI smoke targets
-and produce no installer.
+Run the installer and follow the wizard. CodeWorks ERP runs on Windows 10 and 11,
+64-bit. There is no macOS or Linux version.
+
+The app shows its screens with Microsoft Edge **WebView2**. Windows 11 includes it. If
+it is missing, the installer downloads it, and that step needs internet.
 
 The app installs per-machine. No admin account, database, or key is
 created or asked for during install. The installer only copies files.
 
 ## Step 2: Launch
 
-Start CodeWorks ERP from the Start menu. On the very first boot the main process:
+Start CodeWorks ERP from the Start menu. On the very first start the app:
 
-1. creates the SQLite database at `%APPDATA%/erp-desktop/erp.db`,
-2. applies the Drizzle migrations,
+1. creates the SQLite database at `%APPDATA%\com.codeworks.erp.desktop\erp.db`,
+2. creates its tables,
 3. seeds the currency dictionary (**IDR** and **USD**),
 4. seeds the starter chart of accounts (41 accounts; they take English names
    when you pick a country other than Indonesia in Step 3),
-5. arms the nightly 03:00 backup rotation.
+5. makes a first backup, and plans one for every night at 03:00.
 
 None of these steps create a user account. When the window opens you land on
 the first-run setup screen. The next time you start the app, it opens the login
@@ -40,9 +42,21 @@ screen, or signs you in if you are the only user:
 
 ![Login screen](images/01-login-screen.png)
 
+### Coming from version 0.1.0
+
+Version 0.1.0 kept its data in `%APPDATA%\erp-desktop`. On the first start, when the new
+app has no database yet, it copies that data into its own folder: every company,
+attachments, exports, backups, the language and the saved mail password. Everyone signs in
+with the same username and password as before.
+
+- Close version 0.1.0 first, and use the same Windows account that ran it.
+- The old folder is not changed. Keep it until you have checked your data.
+- The copy happens once. What you enter in 0.1.0 afterwards does not come along.
+- If the data cannot be moved, the app shows the reason and does not start. Nothing is
+  lost: the old folder is still complete, and the next start tries again.
+
 There is **no default password**. In particular, **`admin` / `admin` is not a
-real account**: it exists only inside automated end-to-end tests that run the
-app in an isolated test data directory. A real install has zero users until the
+real account**. A new install has zero users until the
 operator creates one (Step 3).
 
 ## Step 3: Set up in four short steps
@@ -53,7 +67,8 @@ On a fresh install the `users` table is empty, so the app opens a one-time
 1. **Language.** The app starts in English; pick any of the nine languages.
 2. **Your account.** Choose a username and a password (at least 8 characters).
    This is the administrator. It exists only on this computer, and there is
-   **no default password** on a real install.
+   **no default password** on a real install. The app then shows your
+   **recovery code** once: write it down, away from this computer.
 3. **Your business.** Enter its name, country, base currency, time zone and the
    month your financial year starts. This installs the taxes and labels of that
    country. The country and time zone start from this computer's own.
@@ -70,14 +85,14 @@ Add **more users** on the Users page. To run more than one company, see
 
 ### Forgot the admin password later?
 
-There is no self-service flow by design (V1 avoids wiring an email channel).
-The admin runs the reset script, which prints a single-use temporary password
-to hand to the user out-of-band:
+Click **Forgot your password?** on the sign-in page and enter the recovery
+code. The app sets the new password, signs that account out everywhere and
+shows a new code, because each code works once. There is no reset email: the
+app has no server and works offline. Create or replace a code on
+**Settings > Users**.
 
-```powershell
-$env:ERP_DB_PATH = "$env:APPDATA\erp-desktop\erp.db"
-npx tsx scripts/admin-reset-password.ts admin
-```
+Without a code, only another administrator can reset the password, on the Users page.
+So make sure every administrator has a code.
 
 ## Step 4: Sign in and create your first records
 
@@ -115,14 +130,14 @@ You are now operational. From here:
 
 ## Bahasa Indonesia: ringkasan
 
-1. **Pasang** berkas `CodeWorks-ERP-0.1.0-x64.exe`.
+1. **Pasang** aplikasi dengan menjalankan file pemasang.
 2. **Jalankan** aplikasi. Basis data dan bagan akun awal (41 akun)
-   dibuat otomatis saat pertama kali dijalankan.
+   dibuat otomatis saat pertama kali dijalankan. Jika sebelumnya Anda memakai versi
+   0.1.0, datanya disalin otomatis dan folder lamanya tidak diubah.
 3. **Ikuti tiga langkah penyiapan** yang muncul otomatis saat belum ada
    pengguna: pilih bahasa, buat akun Anda, lalu isi nama usaha, negara, dan mata
    uang (lihat langkah 3 di atas).
-   **Tidak ada kata sandi bawaan.** Akun `admin/admin` hanya ada di pengujian
-   otomatis, bukan di instalasi sungguhan.
+   **Tidak ada kata sandi bawaan.**
 4. **Masuk**, lalu buat pelanggan, barang, dan faktur pertama Anda dari menu
    samping (Pelanggan → Inventori → Penjualan).
 
@@ -132,11 +147,10 @@ You are now operational. From here:
 
 | Symptom | Where to look |
 | --- | --- |
-| Forgot password | Step 3 above (`scripts/admin-reset-password.ts`) |
-| "Database is locked" / another instance running | SQLite allows one writer. Close other CodeWorks ERP windows |
-| Backups / restore behaving oddly | Sidebar → **Backup**, or the release runbook in `docs/` |
+| Forgot password | **Forgot your password?** on the sign-in page, see Step 3 above |
+| "CodeWorks ERP could not start" | The message says why. Details are in `%APPDATA%\com.codeworks.erp.desktop\logs\main.log` |
+| Backups / restore behaving oddly | Sidebar → **Backup** |
 
 ---
 
-*Screenshots from the Wave-5 end-to-end smoke run; the seeded admin shown in
-them (`admin`) is created only inside the test's isolated data directory.*
+*The `admin` account in the screenshots belongs to a test run.*

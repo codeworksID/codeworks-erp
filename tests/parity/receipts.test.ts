@@ -1,7 +1,7 @@
 /**
  * Parity — goods receipts / penerimaan barang (receipts:*).
  *
- * Runs against the TypeScript backend (oracle) and the Rust port.
+ * Runs against the Rust core.
  *
  * Source: src/main/fulfilment/service.ts (receipts half), routed by
  * src/main/ipc/commerce-handlers.ts through modules-dispatch `wrap`
@@ -29,7 +29,7 @@
  * Fixtures for purchasing (POs), items, warehouses and suppliers are
  * inserted with SQL: purchasing is in the same wave as this module.
  */
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import {
   ADMIN_WINDOW,
   DAY,
@@ -42,14 +42,6 @@ import {
   signInBoth,
 } from './fixtures'
 import { BACKENDS, type Envelope, T0 } from './harness'
-
-vi.mock('electron', async () => {
-  const { electronMock } = await import('./electron-mock')
-  const { tmpdir: tmp } = await import('node:os')
-  const { join: j } = await import('node:path')
-  const dir = j(tmp(), 'erp-parity-ts-receipts')
-  return { ...electronMock, app: { ...electronMock.app, getPath: () => dir } }
-})
 
 const NANOID = /^[A-Za-z0-9_-]{21}$/
 const GUEST_WINDOW = 3
@@ -1155,10 +1147,10 @@ describe.each(BACKENDS)('receipts ($name backend)', (backend) => {
         currency: 'USD',
         lines: [{ id: 'u1', itemId: 'i1', qty: '3', price: '2' }],
       })
-      // A rate dated after the receipt does not count.
+      // A rate dated after the day of the receipt does not count.
       await backend.exec(
         "INSERT INTO fx_rates (id, base_currency, quote_currency, rate, as_of_utc, source) VALUES ('fx', 'USD', 'IDR', '15000', ?, 'manual')",
-        [T0 + 1]
+        [T0 + DAY]
       )
       const doc = await create({
         purchaseOrderId: 'po-usd',
@@ -1467,14 +1459,15 @@ describe.each(BACKENDS)('receipts ($name backend)', (backend) => {
         {
           document_number: 'BILL-001/2027',
           supplier_id: 's1',
-          purchase_order_id: null,
+          purchase_order_id: 'po1',
           goods_receipt_id: recv.id,
           currency_code: 'IDR',
           fx_rate_locked: '1',
           fx_rate_locked_at: null,
-          subtotal: '11002.0000',
+          // The PO's untaxed service (50,000) comes along on its first bill.
+          subtotal: '61002.0000',
           tax_amount: '1210.0000',
-          total: '12212.0000',
+          total: '62212.0000',
           status: 'draft',
           issued_at_utc: T0 + 1200,
           posted_at_utc: null,
@@ -1502,6 +1495,14 @@ describe.each(BACKENDS)('receipts ($name backend)', (backend) => {
           unit_cost: '2000.0000',
           line_total: '5550.0000',
           tax_rate: '11',
+          currency_code: 'IDR',
+        },
+        {
+          item_id: 'svc',
+          qty: '1.0000',
+          unit_cost: '50000.0000',
+          line_total: '50000.0000',
+          tax_rate: '0',
           currency_code: 'IDR',
         },
       ])

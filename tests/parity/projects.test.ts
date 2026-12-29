@@ -4,7 +4,7 @@
  * releaseRetention, saveTask, deleteTask, billMilestone, addExpense,
  * issueMaterial, voidCost, recordWithholding.
  *
- * Runs against the TypeScript backend (oracle) and the Rust port.
+ * Runs against the Rust core.
  *
  * Covered:
  *   - create / update: PRJ- / KON- codes (max numeric suffix + 1), money
@@ -32,7 +32,7 @@
  * day from UTC-8 to UTC+14 (document numbers are yearly; the period lock
  * is a local day).
  */
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import {
   ADMIN_WINDOW,
   DAY,
@@ -60,14 +60,6 @@ import {
   stockOf,
   unauthenticated,
 } from './projects-kit'
-
-vi.mock('electron', async () => {
-  const { electronMock } = await import('./electron-mock')
-  const { tmpdir: tmp } = await import('node:os')
-  const { join: j } = await import('node:path')
-  const dir = j(tmp(), 'erp-parity-ts-projects')
-  return { ...electronMock, app: { ...electronMock.app, getPath: () => dir } }
-})
 
 const PROJECT_CHANNELS = [
   'projects:list',
@@ -713,6 +705,113 @@ describe.each(BACKENDS)('projects ($name backend)', (backend) => {
         ])
         // Linking writes no audit row.
         expect(await auditFor(backend, ['project_document'])).toEqual([])
+      })
+
+      it('profit = revenue of linked invoices − linked bills, booked costs and labour; voids drop out', async () => {
+        const must = async (channel: string, payload: unknown): Promise<Envelope> => {
+          const res = await call(channel, payload)
+          if (res.ok !== true) throw new Error(`${channel} failed: ${JSON.stringify(res)}`)
+          return res
+        }
+        const figures = async (id: string) => {
+          const p = await get(id)
+          return [p.revenue, p.costs, p.labourCost, p.profit]
+        }
+        await insertMainWarehouse(backend)
+        await insertSupplier(backend, { id: 'sup-1', code: 'S-1', name: 'Toko Bangunan', at: T0 })
+        await insertSellItem(backend, { id: 'semen', sku: 'SEMEN', name: 'Semen' })
+        await insertSellItem(backend, {
+          id: 'tukang',
+          sku: 'TUKANG',
+          name: 'Upah tukang',
+          itemType: 'service',
+        })
+        const id = await create()
+        const other = await create({ name: 'Lain' })
+        const termin = await bill(id, { percent: '10' })
+        // A draft invoice earns nothing yet.
+        expect(await figures(id)).toEqual(['0.0000', '0.0000', '0.0000', '0.0000'])
+        await postInvoice(termin.invoiceId as string)
+
+        const newBill = async (lines: unknown[], extra: Envelope = {}): Promise<string> => {
+          const res = await must('purchasing:createVendorBill', {
+            supplierId: 'sup-1',
+            currencyCode: 'IDR',
+            lines,
+            ...extra,
+          })
+          return (res.vendorBill as { id: string }).id
+        }
+        const link = (docId: string) =>
+          must('projects:linkDocument', { projectId: id, docType: 'vendor_bill', docId })
+        const cost = await newBill([
+          { itemId: 'semen', qty: '40', unitCost: '60000', taxRate: '11' },
+          { itemId: 'tukang', qty: '1', unitCost: '4000000', taxRate: '0' },
+        ])
+        await link(cost)
+        // A linked draft costs nothing; a posted bill without a link neither.
+        expect(await figures(id)).toEqual(['9500000.0000', '0.0000', '0.0000', '9500000.0000'])
+        const loose = await newBill([{ itemId: 'tukang', qty: '1', unitCost: '7', taxRate: '0' }])
+        await must('purchasing:postVendorBill', { billId: loose })
+        await must('purchasing:postVendorBill', { billId: cost })
+        // Input VAT is no cost: 2,400,000 materials + 4,000,000 labour bill.
+        expect(await figures(id)).toEqual([
+          '9500000.0000',
+          '6400000.0000',
+          '0.0000',
+          '3100000.0000',
+        ])
+
+        // A foreign bill costs its rupiah value at the locked rate.
+        const usd = await newBill([{ itemId: 'tukang', qty: '1', unitCost: '10', taxRate: '0' }], {
+          currencyCode: 'USD',
+          fxRateLocked: '15000',
+        })
+        await must('purchasing:postVendorBill', { billId: usd })
+        await link(usd)
+        // Own staff: hours × cost rate, billable or not, on top of the ledger.
+        const member = (
+          await must('services:saveMember', {
+            projectId: id,
+            name: 'Andi',
+            billRate: '500000',
+            costRate: '200000',
+          })
+        ).member as { id: string }
+        const log = (hours: string, billable: boolean) =>
+          must('services:logTime', {
+            projectId: id,
+            memberId: member.id,
+            date: T0,
+            hours,
+            billable,
+          })
+        await log('1.5', true)
+        await log('2', false)
+        await must('projects:addExpense', {
+          projectId: id,
+          date: T0,
+          description: 'Bensin',
+          category: 'overhead',
+          amount: '50000',
+          cashAccountCode: '1100',
+        })
+        expect(await figures(id)).toEqual([
+          '9500000.0000',
+          '6600000.0000',
+          '700000.0000',
+          '2200000.0000',
+        ])
+        // The list shows the same figures, and the other project none of them.
+        const listed = (await must('projects:list', {})).projects as Envelope[]
+        expect(listed.map((p) => [p.id, p.revenue, p.costs, p.labourCost, p.profit])).toEqual([
+          [id, '9500000.0000', '6600000.0000', '700000.0000', '2200000.0000'],
+          [other, '0.0000', '0.0000', '0.0000', '0.0000'],
+        ])
+
+        await must('purchasing:voidVendorBill', { billId: cost })
+        await must('sales:voidInvoice', { invoiceId: termin.invoiceId })
+        expect(await figures(id)).toEqual(['0.0000', '200000.0000', '700000.0000', '-900000.0000'])
       })
 
       it('re-links a bill to the same project to change its category', async () => {
@@ -1704,6 +1803,27 @@ describe.each(BACKENDS)('projects ($name backend)', (backend) => {
         expect(await snapshot()).toEqual(before)
       })
 
+      it('takes the goods from the default warehouse, not always from MAIN', async () => {
+        await insertMainWarehouse(backend)
+        await backend.exec('UPDATE warehouses SET is_default = 0')
+        await backend.exec(
+          "INSERT INTO warehouses (id, code, name, is_default) VALUES ('wh-2', 'GDG-2', 'Gudang Dua', 1)"
+        )
+        await insertSellItem(backend, { id: 'semen', sku: 'SEMEN', name: 'Semen' })
+        await insertStock(backend, 'semen', '5.0000', '100.0000')
+        await insertStock(backend, 'semen', '50.0000', '200.0000', 'wh-2')
+        const projectId = await create()
+        const res = await call('projects:issueMaterial', {
+          projectId,
+          date: T0,
+          itemId: 'semen',
+          qty: '2',
+        })
+        expect(res).toMatchObject({ ok: true, cost: { amount: '400.0000' } })
+        expect((await stockOf(backend, 'semen'))?.qty).toBe('5.0000')
+        expect((await stockOf(backend, 'semen', 'wh-2'))?.qty).toBe('48.0000')
+      })
+
       it('fails on short stock or a service item, writing nothing', async () => {
         await stockItem()
         await insertSellItem(backend, {
@@ -1757,7 +1877,7 @@ describe.each(BACKENDS)('projects ($name backend)', (backend) => {
           {
             refType: 'project_cost_void',
             ts: T0 - DAY,
-            memo: 'Void project cost',
+            memo: 'Batal biaya proyek',
             lines: [
               { code: '1100', debit: '1500000.1235', credit: '0.0000' },
               { code: '5150', debit: '0.0000', credit: '1500000.1235' },

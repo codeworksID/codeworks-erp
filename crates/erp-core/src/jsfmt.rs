@@ -107,6 +107,13 @@ pub fn round_significant(d: &Decimal, digits: u32) -> Decimal {
     if d.is_zero() || digits == 0 {
         return *d;
     }
+    // Few enough digits already: nothing to round. Every money sum takes this way.
+    if 10u128
+        .checked_pow(digits)
+        .is_some_and(|limit| d.mantissa().unsigned_abs() < limit)
+    {
+        return *d;
+    }
     let exponent = significant_exponent(d);
     let dp = digits as i32 - 1 - exponent;
     if dp >= 0 {
@@ -116,15 +123,7 @@ pub fn round_significant(d: &Decimal, digits: u32) -> Decimal {
     // Round to a power of ten: shift the value down by `k` digits, round to
     // an integer, then shift back up.
     let k = (-dp) as u32;
-    let scale = d.scale();
-    let shifted = if scale >= k {
-        Decimal::try_from_i128_with_scale(d.mantissa(), scale - k).unwrap_or(*d)
-    } else {
-        match d.mantissa().checked_mul(10i128.pow(k - scale)) {
-            Some(mantissa) => Decimal::try_from_i128_with_scale(mantissa, 0).unwrap_or(*d),
-            None => *d,
-        }
-    };
+    let shifted = Decimal::try_from_i128_with_scale(d.mantissa(), d.scale() + k).unwrap_or(*d);
     let rounded = shifted.round_dp_with_strategy(0, RoundingStrategy::MidpointAwayFromZero);
     match rounded.mantissa().checked_mul(10i128.pow(k)) {
         Some(mantissa) => Decimal::try_from_i128_with_scale(mantissa, 0).unwrap_or(rounded),
@@ -275,6 +274,20 @@ mod tests {
             values,
             ["a b", "a_b", "a-b", "a1", "alpha", "Alpha", "bravo", "Charlie"]
         );
+    }
+
+    #[test]
+    fn round_significant_only_touches_longer_numbers() {
+        for (text, rounded) in [
+            ("99999999999999999999", "99999999999999999999"),
+            ("-1234567890.1234567890", "-1234567890.1234567890"),
+            ("12345678901234567890.5", "12345678901234567891"),
+            ("0.123456789012345678905", "0.12345678901234567891"),
+            ("123456789012345678905", "123456789012345678910"),
+        ] {
+            let value = parse_decimal(text).expect("decimal");
+            assert_eq!(round_significant(&value, 20).to_string(), rounded);
+        }
     }
 
     #[test]

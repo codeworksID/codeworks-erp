@@ -1,7 +1,8 @@
 {
-  "trash.title": "हाल में हटाए गए",
-  "trash.pageTitle": "हाल में हटाए गए",
+  "trash.title": "ट्रैश",
+  "trash.pageTitle": "ट्रैश",
   "trash.pageSubtitle": "हटाए गए रिकॉर्ड यहाँ रहते हैं ताकि एडमिनिस्ट्रेटर उन्हें पुनर्स्थापित कर सके।",
+  "trash.olderLeftOut": "पुराने हटाए गए रिकॉर्ड यहाँ नहीं दिखाए गए हैं। ऑडिट लॉग में सभी मौजूद हैं।",
   "trash.refresh": "रिफ़्रेश करें",
   "trash.column.module": "मॉड्यूल",
   "trash.column.code": "कोड / नंबर",
@@ -44,7 +45,6 @@
   "login.feature.stock.title": "रीयल-टाइम इन्वेंटरी",
   "login.feature.stock.body": "मूविंग-एवरेज लागत पर कई गोदामों का स्टॉक, स्टॉक गिनती और गोदाम स्थानांतरण के साथ।",
   "login.forgotTitle": "पासवर्ड भूल गए?",
-  "login.forgotBody": "अपने एडमिनिस्ट्रेटर से सेटिंग्स › उपयोगकर्ता में इसे रीसेट करने को कहें।",
   "login.devAccounts": "डेवलपमेंट खाते:",
   "login.devAdmin": "एडमिन:",
   "login.devStaff": "स्टाफ़:",

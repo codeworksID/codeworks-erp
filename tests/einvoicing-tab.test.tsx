@@ -5,11 +5,11 @@
 import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import type { ErpApi } from '../src/preload'
 import { ToastRoot } from '../src/renderer/components/ui/toast'
 import { LocaleProvider } from '../src/renderer/i18n/LocaleProvider'
 import { PartyFormDialog } from '../src/renderer/pages/masters/PartyFormDialog'
 import { EinvoicingTab } from '../src/renderer/pages/settings/EinvoicingTab'
+import type { ErpApi } from '../src/shared/erp-api'
 
 const CONFIG = {
   endpointScheme: '9930',

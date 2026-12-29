@@ -34,7 +34,9 @@ export const ToastViewport = forwardRef<
   <ToastPrimitives.Viewport
     ref={ref}
     className={cn(
-      'fixed top-0 z-100 flex max-h-screen w-full flex-col-reverse p-4 sm:right-0 sm:bottom-0 sm:top-auto gap-2 sm:flex-col md:max-w-[420px]',
+      // Bottom left: the right side holds the buttons of dialogs and the till.
+      // Beside the side menu, not over it (AppShell sets its width).
+      'fixed top-0 left-0 z-100 flex max-h-screen w-full flex-col-reverse gap-2 p-4 sm:top-auto sm:bottom-0 sm:left-(--sidebar-width,0px) sm:max-w-[380px] sm:flex-col',
       className
     )}
     {...props}
@@ -43,7 +45,7 @@ export const ToastViewport = forwardRef<
 ToastViewport.displayName = ToastPrimitives.Viewport.displayName
 
 const toastVariants = cva(
-  'group pointer-events-auto relative flex w-full items-center justify-between gap-3 overflow-hidden rounded-lg border p-4 pr-9 shadow-lg transition-transform duration-300 ease-settle before:absolute before:inset-y-0 before:left-0 before:w-1 data-[swipe=cancel]:translate-x-0 data-[swipe=end]:translate-x-(--radix-toast-swipe-end-x) data-[swipe=move]:translate-x-(--radix-toast-swipe-move-x) data-[swipe=move]:transition-none data-[state=open]:animate-in data-[state=closed]:animate-out data-[swipe=end]:animate-out data-[state=closed]:fade-out-80 data-[state=closed]:slide-out-to-right-full data-[state=open]:slide-in-from-top-full data-[state=open]:sm:slide-in-from-bottom-full',
+  'group pointer-events-auto relative flex w-full items-center justify-between gap-3 overflow-hidden rounded-lg border p-4 pr-9 shadow-lg transition-transform duration-300 ease-settle before:absolute before:inset-y-0 before:left-0 before:w-1 data-[swipe=cancel]:translate-x-0 data-[swipe=end]:translate-x-(--radix-toast-swipe-end-x) data-[swipe=move]:translate-x-(--radix-toast-swipe-move-x) data-[swipe=move]:transition-none data-[state=open]:animate-in data-[state=closed]:animate-out data-[swipe=end]:animate-out data-[state=closed]:fade-out-80 data-[state=closed]:slide-out-to-left-full data-[state=open]:slide-in-from-top-full data-[state=open]:sm:slide-in-from-bottom-full',
   {
     variants: {
       variant: {
@@ -105,7 +107,7 @@ export const ToastDescription = forwardRef<
 >(({ className, ...props }, ref) => (
   <ToastPrimitives.Description
     ref={ref}
-    className={cn('text-sm text-muted-foreground', className)}
+    className={cn('text-sm text-muted-foreground [overflow-wrap:anywhere]', className)}
     {...props}
   />
 ))
@@ -118,6 +120,8 @@ export interface ToastItem {
   title?: ReactNode
   description?: ReactNode
   variant?: ToastVariant
+  /** Milliseconds on screen; the default is five seconds. */
+  duration?: number
 }
 
 interface ToastContextValue {
@@ -163,10 +167,14 @@ export function ToastRoot({ children }: ToastRootProps) {
 
   return (
     <ToastContext.Provider value={{ toasts, toast, dismiss }}>
-      <ToastProvider>
+      <ToastProvider swipeDirection="left">
         {children}
-        {toasts.map(({ id, title, description, variant }) => (
-          <Toast key={id} variant={variant ?? 'default'}>
+        {toasts.map(({ id, title, description, variant, duration }) => (
+          <Toast
+            key={id}
+            variant={variant ?? 'default'}
+            {...(duration !== undefined ? { duration } : {})}
+          >
             <div className="grid gap-1">
               {title && <ToastTitle>{title}</ToastTitle>}
               {description && <ToastDescription>{description}</ToastDescription>}

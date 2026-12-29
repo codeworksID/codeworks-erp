@@ -362,6 +362,7 @@ export function LandedCostDialog(props: {
   const f = useFormatters()
   const act = useAct()
   const toast = useOptionalToast()?.toast ?? null
+  const [saves, setSaves] = useState(0)
   const [savedId, setSavedId] = useState<string | null>(initial?.id ?? null)
   const [targetValue, setTargetValue] = useState(() => {
     if (initial) return targetValueOf(initial.targetType, initial.targetId)
@@ -639,6 +640,7 @@ export function LandedCostDialog(props: {
     setSaving(false)
     if (!res) return
     setSavedId(res.landedCost.id)
+    setSaves((n) => n + 1)
     setPreview(res.landedCost)
     toast?.({ title: t('landed.saved') })
     props.onChanged?.()
@@ -653,7 +655,7 @@ export function LandedCostDialog(props: {
 
   return (
     <Dialog open onOpenChange={(open) => !open && !saving && props.onClose()}>
-      <DialogContent className="max-w-4xl" data-testid="landed-dialog">
+      <DialogContent formKey={saves} className="max-w-4xl" data-testid="landed-dialog">
         <DialogHeader>
           <DialogTitle>
             {mode === 'edit' ? t('landed.dialog.editTitle') : t('landed.dialog.createTitle')}
@@ -791,6 +793,7 @@ export function LandedCostDialog(props: {
                         <Field label={t('landed.charge.amount')}>
                           <MoneyInput
                             value={charge.amount}
+                            currency="base"
                             onChange={(value) => updateManual(charge.key, { amount: value })}
                             data-testid={`landed-manual-amount-${index}`}
                           />

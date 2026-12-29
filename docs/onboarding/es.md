@@ -13,7 +13,7 @@ Los ejemplos usan Kopi Senja, una distribuidora de café de Indonesia. Compra 20
 
 ## Instale la aplicación y configure su empresa
 
-Ejecute el instalador, `CodeWorks-ERP-0.1.0-x64.exe`, y siga los pasos. Después abra CodeWorks ERP desde el menú Inicio. La primera vez que se abre, le pide cuatro cosas:
+Ejecute el instalador y siga los pasos. Después abra CodeWorks ERP desde el menú Inicio. La primera vez que se abre, le pide cuatro cosas:
 
 1. **Idioma.** Elija uno de los nueve idiomas y haga clic en **Continuar**. Esta guía usa el español.
 2. **Tu cuenta.** Elija un nombre de usuario y una contraseña de al menos 8 caracteres y haga clic en **Crear cuenta**. Esta es la cuenta de administrador.
@@ -23,7 +23,7 @@ Ejecute el instalador, `CodeWorks-ERP-0.1.0-x64.exe`, y siga los pasos. Después
 Aparece una ventana con el título **Sus libros están listos**. Haga clic en **Omitir por ahora** para seguir esta guía, o haga primero el recorrido de un minuto.
 
 > [!WARNING]
-> Guarde la contraseña en un lugar seguro. La aplicación no envía correos para recuperar una contraseña olvidada, porque su cuenta existe solo en su equipo.
+> A continuación, la aplicación muestra su **código de recuperación**, una sola vez. Anótelo y guárdelo fuera de este equipo: con él podrá crear una nueva contraseña si olvida la suya. No hay correo de recuperación, porque su cuenta existe solo en su equipo.
 
 ## Conozca la aplicación
 
@@ -36,7 +36,7 @@ Al entrar verá el **Panel**, que muestra las ventas, la utilidad (la ganancia) 
 | Operaciones | Fabricación, Proyectos, Construcción | Fabricar productos y gestionar trabajos para clientes |
 | Finanzas | Contabilidad, Conciliación bancaria, Activos fijos, Reportes | Ver la utilidad, el efectivo y los impuestos |
 | Personal | Asistencia, Permisos, Gastos, Nómina | Controlar las horas y pagar al personal |
-| Sistema | Configuración, Perfil de la empresa, Respaldo, Registro de auditoría, Eliminados recientemente | Cuidar la aplicación y sus datos |
+| Sistema | Configuración, Perfil de la empresa, Respaldo, Registro de auditoría, Papelera | Cuidar la aplicación y sus datos |
 
 Solo verá los módulos que eligió durante la configuración inicial. Un administrador puede activar los demás en **Configuración > Módulos**; desactivar uno no borra nada.
 
@@ -316,9 +316,9 @@ Esas copias están en el mismo equipo, así que no sirven si este se daña o se 
 > [!WARNING]
 > Anote la contraseña de recuperación de la copia cifrada. La necesitará para restaurar los datos en un equipo nuevo. Al restaurar se reemplaza todo lo introducido desde esa copia de seguridad.
 
-### Registro de auditoría y Eliminados recientemente
+### Registro de auditoría y Papelera
 
-**Registro de auditoría** muestra quién creó, cambió o eliminó algo, y cuándo. Nadie puede editarlo. **Eliminados recientemente** permite a un administrador recuperar artículos, clientes, proveedores y borradores eliminados.
+**Registro de auditoría** muestra quién creó, cambió o eliminó algo, y cuándo. Nadie puede editarlo. **Papelera** permite a un administrador recuperar artículos, clientes, proveedores y borradores eliminados.
 
 ## Problemas frecuentes
 
@@ -333,4 +333,4 @@ Presione primero **F1**: explica la página en la que está y puede guiarle por 
 | No puede anular una factura | Anule primero sus pagos y notas de crédito |
 | No puede guardar o contabilizar con una fecha anterior | Ese mes está cerrado. Un administrador puede volver a abrirlo en **Contabilidad** |
 | Un usuario olvidó su contraseña | Un administrador la restablece en la página **Usuarios** |
-| El único administrador olvidó su contraseña | La herramienta para restablecerla viene con el código fuente de la aplicación y requiere a una persona con conocimientos técnicos. Tener una segunda cuenta de administrador evita este problema |
+| El único administrador olvidó su contraseña | Haga clic en **¿Olvidaste tu contraseña?** en la página de inicio de sesión e introduzca el código de recuperación. Sin código, solo otro administrador puede restablecerla. Compruebe en la página **Usuarios** que tiene un código |

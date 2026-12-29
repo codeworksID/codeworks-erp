@@ -127,11 +127,13 @@ describe('journal form validation', () => {
     expect(a.lines[0]).not.toBe(b.lines[0])
     expect(a.lines[0]?.key).not.toBe(b.lines[0]?.key)
   })
-  it('entryTimestamp keeps an edit date, uses now for today, noon otherwise', () => {
+  it('entryTimestamp keeps an edit date, otherwise sends local midnight', () => {
     const now = new Date(2026, 9, 12, 15, 30)
-    expect(entryTimestamp('2026-10-12', null, now)).toBe(Math.floor(now.getTime() / 1000))
-    const noon = Math.floor(new Date(2026, 0, 5, 12).getTime() / 1000)
-    expect(entryTimestamp('2026-01-05', null, now)).toBe(noon)
+    expect(entryTimestamp('2026-10-12', null, now)).toBe(
+      Math.floor(new Date(2026, 9, 12).getTime() / 1000)
+    )
+    const midnight = Math.floor(new Date(2026, 0, 5).getTime() / 1000)
+    expect(entryTimestamp('2026-01-05', null, now)).toBe(midnight)
     const ts = Math.floor(new Date(2025, 5, 1, 9).getTime() / 1000)
     const editing = {
       id: 'e',

@@ -2,7 +2,7 @@
  * Parity — accounting:* (chart of accounts, journal, balances, trial
  * balance, AR / AP agings, period lock).
  *
- * Runs against the TypeScript backend (oracle) and the Rust port.
+ * Runs against the Rust core.
  *
  * Covered (main behaviour; edge cases live in accounting-corners.test.ts):
  *   - chart of accounts: create / update / deactivate / list with the exact
@@ -20,7 +20,7 @@
  * entries posted through the channel), so those tests compare lines sorted
  * by account and separately check the id order.
  */
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import {
   ADMIN_WINDOW,
   DAY,
@@ -36,8 +36,6 @@ import {
   signInBoth,
 } from './fixtures'
 import { BACKENDS, type Backend, T0 } from './harness'
-
-vi.mock('electron', async () => (await import('./electron-mock')).electronMock)
 
 const NANOID = expect.stringMatching(/^[A-Za-z0-9_-]{21}$/)
 const ACCOUNT_KEYS = [
@@ -1361,14 +1359,13 @@ describe.each(BACKENDS)('accounting ($name backend)', (backend) => {
       })
     })
 
-    it('sums debit - credit at or before asOf, converting foreign lines with their locked rate', async () => {
+    it('sums debit - credit up to the day of asOf, converting foreign lines with their locked rate', async () => {
       const bal = async (accountId: string, asOf: number) =>
         call('getAccountBalance', { accountId, asOf })
       expect(await bal('acc-cash', T0)).toEqual({ ok: true, balance: '38250.5000' })
-      expect(await bal('acc-cash', T0 - 1)).toEqual({ ok: true, balance: '749.5000' })
       expect(await bal('acc-cash', T0 - DAY)).toEqual({ ok: true, balance: '749.5000' })
-      expect(await bal('acc-cash', T0 - DAY - 1)).toEqual({ ok: true, balance: '1000.0000' })
-      expect(await bal('acc-cash', T0 - 2 * DAY - 1)).toEqual({ ok: true, balance: '0.0000' })
+      expect(await bal('acc-cash', T0 - 2 * DAY)).toEqual({ ok: true, balance: '1000.0000' })
+      expect(await bal('acc-cash', T0 - 3 * DAY)).toEqual({ ok: true, balance: '0.0000' })
       expect(await bal('acc-cap', T0)).toEqual({ ok: true, balance: '-1000.0000' })
       expect(await bal('acc-rev', T0)).toEqual({ ok: true, balance: '-37501.0000' })
       expect(await bal('ghost', T0)).toEqual({ ok: true, balance: '0.0000' })
@@ -1407,7 +1404,7 @@ describe.each(BACKENDS)('accounting ($name backend)', (backend) => {
       })
       await insertJournal(backend, {
         id: 'je-future',
-        ts: T0 + 1,
+        ts: T0 + DAY,
         refType: 'manual',
         refId: 'm3',
         lines: [
@@ -1476,8 +1473,8 @@ describe.each(BACKENDS)('accounting ($name backend)', (backend) => {
     })
 
     it('honours an explicit asOf (inclusive) and reports an unbalanced ledger', async () => {
-      const later = await call('getTrialBalance', { asOf: T0 + 1 })
-      expect(later).toMatchObject({ asOf: T0 + 1, totalDebit: '49005.2500', isBalanced: true })
+      const later = await call('getTrialBalance', { asOf: T0 + DAY })
+      expect(later).toMatchObject({ asOf: T0 + DAY, totalDebit: '49005.2500', isBalanced: true })
       const early = await call('getTrialBalance', { asOf: T0 - 2 * DAY })
       expect(early).toMatchObject({ totalDebit: '1000.0000', totalCredit: '1000.0000' })
       expect((early.rows as Array<{ accountId: string }>).map((r) => r.accountId)).toEqual([
@@ -1552,13 +1549,13 @@ describe.each(BACKENDS)('accounting ($name backend)', (backend) => {
 
     it('buckets open invoices at the exact day boundaries', async () => {
       await invoice('due-now', '100', T0)
-      await invoice('late-1s', '200', T0 - 1)
+      await invoice('late-1d', '200', T0 - DAY)
       await invoice('late-30d', '300', T0 - 30 * DAY)
-      await invoice('late-30d1s', '400', T0 - 30 * DAY - 1)
+      await invoice('late-31d', '400', T0 - 31 * DAY)
       await invoice('late-60d', '500', T0 - 60 * DAY)
-      await invoice('late-60d1s', '600', T0 - 60 * DAY - 1)
+      await invoice('late-61d', '600', T0 - 61 * DAY)
       await invoice('late-90d', '700', T0 - 90 * DAY)
-      await invoice('late-90d1s', '800', T0 - 90 * DAY - 1)
+      await invoice('late-91d', '800', T0 - 91 * DAY)
       await invoice('future', '50', T0 + 10 * DAY)
       const res = await call('getARAgings', { asOf: T0 })
       expect(res).toEqual({
@@ -1815,7 +1812,7 @@ describe.each(BACKENDS)('accounting ($name backend)', (backend) => {
     it('buckets open bills (credit-normal) net of payments at the day boundaries', async () => {
       await bill('b-now', '100', T0 + 1)
       await bill('b-30', '200', T0 - 30 * DAY)
-      await bill('b-31', '300', T0 - 30 * DAY - 1)
+      await bill('b-31', '300', T0 - 31 * DAY)
       await bill('b-61', '400', T0 - 61 * DAY)
       await bill('b-91', '500', T0 - 91 * DAY)
       await bill('b-paid', '600', T0 - 5 * DAY)

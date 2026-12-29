@@ -5,7 +5,8 @@
  *   - `value` / `onChange` speak canonical decimal strings ("1500000.5");
  *     '' means empty. Never JS numbers.
  *   - Accepts what people type: "1.500.000", "1500000", "1.500.000,50",
- *     "1,500,000.50", "Rp 1.500" (see `parseMoneyInput`).
+ *     "1,500,000.50", "Rp 1.500" (see `parseMoneyInput`). For a currency
+ *     without decimals "15.000" means fifteen thousand in every locale.
  *   - `onChange` fires while typing whenever the text parses; invalid text
  *     is kept on screen until blur, then reverts to the last valid value.
  *   - Focusing selects the whole amount, so typing replaces it (the raw
@@ -39,8 +40,13 @@ export interface MoneyInputProps
   value: string | null | undefined
   /** Receives the canonical decimal string ('' when cleared). */
   onChange: (value: string) => void
-  /** Prefix: "Rp" for IDR, the code otherwise, "base" for the company's currency. */
+  /**
+   * Prefix: "Rp" for IDR, the code otherwise, "base" for the company's
+   * currency. Also decides how "15.000" is read.
+   */
   currency?: string | undefined
+  /** Read amounts as `currency` without showing it: for narrow columns. */
+  hideCurrency?: boolean | undefined
   /** Disallow negative amounts (default true). */
   allowNegative?: boolean | undefined
 }
@@ -51,6 +57,7 @@ export const MoneyInput = forwardRef<HTMLInputElement, MoneyInputProps>(
       value,
       onChange,
       currency: currencyProp,
+      hideCurrency = false,
       allowNegative = false,
       className,
       onFocus,
@@ -62,6 +69,7 @@ export const MoneyInput = forwardRef<HTMLInputElement, MoneyInputProps>(
     const f = useFormatters()
     const base = useBaseCurrency()
     const currency = (currencyProp === 'base' ? base : currencyProp)?.toUpperCase()
+    const prefix = hideCurrency ? undefined : currency
     const [draft, setDraft] = useState<string | null>(null)
     const inputRef = useRef<HTMLInputElement | null>(null)
     const selectAfterSwap = useRef(false)
@@ -94,12 +102,12 @@ export const MoneyInput = forwardRef<HTMLInputElement, MoneyInputProps>(
 
     return (
       <div className={cn('relative w-full', className)}>
-        {currency && (
+        {prefix && (
           <span
             className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-sm text-muted-foreground"
             aria-hidden
           >
-            {currency === 'IDR' ? 'Rp' : currency}
+            {prefix === 'IDR' ? 'Rp' : prefix}
           </span>
         )}
         <input
@@ -121,12 +129,18 @@ export const MoneyInput = forwardRef<HTMLInputElement, MoneyInputProps>(
               if (canonical !== '') onChange('')
               return
             }
-            const parsed = f.parseMoney(text)
+            const parsed = f.parseMoney(text, currency)
             if (accept(parsed) && parsed !== canonical) onChange(parsed)
           }}
           onBlur={(e) => {
-            const text = draft ?? ''
-            const parsed = text.trim() === '' ? '' : f.parseMoney(text)
+            // Nothing typed: the stored value stays exactly as it is.
+            if (draft === null || draft === rawText) {
+              setDraft(null)
+              onBlur?.(e)
+              return
+            }
+            const text = draft
+            const parsed = text.trim() === '' ? '' : f.parseMoney(text, currency)
             if (parsed === '' && canonical !== '') onChange('')
             else if (accept(parsed) && parsed !== canonical) onChange(parsed)
             setDraft(null)
@@ -136,7 +150,7 @@ export const MoneyInput = forwardRef<HTMLInputElement, MoneyInputProps>(
             'flex h-9 w-full rounded-md border border-input bg-card px-3 py-1 text-right text-sm tabular-nums shadow-2xs transition-[border-color,box-shadow] duration-150 placeholder:text-muted-foreground hover:border-primary/35',
             'focus-visible:outline-none focus-visible:border-primary focus-visible:ring-3 focus-visible:ring-primary/15 disabled:cursor-not-allowed disabled:opacity-50',
             'aria-[invalid=true]:border-destructive',
-            currency && (currency === 'IDR' ? 'pl-9' : 'pl-12')
+            prefix && (prefix === 'IDR' ? 'pl-9' : 'pl-12')
           )}
         />
       </div>

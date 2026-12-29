@@ -15,6 +15,7 @@ import {
   createEmptyLine,
   type DocumentFilterState,
   DocumentFilters,
+  documentAmounts,
   EMPTY_DOCUMENT_FILTERS,
   formatBytes,
   type LineDraft,
@@ -109,6 +110,39 @@ describe('lineItems helpers', () => {
       tax: '22000.0000',
       total: '227000.0000',
     })
+  })
+
+  it('totals round the tax like the core: per rate, per currency, tax inside or on top', () => {
+    const line = (qty: string, unitPrice: string, taxRate: string, taxCodeId = '') => ({
+      ...createEmptyLine(taxRate),
+      itemId: 'item-1',
+      qty,
+      unitPrice,
+      taxCodeId,
+    })
+    const idr = { currency: 'IDR', baseCurrency: 'IDR' }
+    // 10 x 16,650 with 11 % inside.
+    expect(linesTotals([line('10', '16650', '11')], { ...idr, pricesIncludeTax: true })).toEqual({
+      subtotal: '150000.0000',
+      tax: '16500.0000',
+      total: '166500.0000',
+    })
+    // 19,999.99 x 11 % = 2,199.9989: whole rupiah, rounded down.
+    const odd = [line('1', '19999.99', '11')]
+    expect(linesTotals(odd, idr).tax).toBe('2199.0000')
+    expect(linesTotals(odd, { ...idr, rounding: 'half_up' }).tax).toBe('2200.0000')
+    // Another currency always rounds half-up, to its own decimals.
+    expect(linesTotals(odd, { ...idr, currency: 'KWD' }).tax).toBe('2199.9990')
+    // One rate is rounded once; two codes with that rate are rounded twice.
+    const cents = (a: string, b: string) => [line('1', '0.05', '10', a), line('1', '0.05', '10', b)]
+    const usd = { currency: 'USD', baseCurrency: 'USD', rounding: 'half_up' as const }
+    expect(linesTotals(cents('x', 'x'), usd).tax).toBe('0.0100')
+    expect(linesTotals(cents('x', 'y'), usd).tax).toBe('0.0200')
+    // The last line of a rate takes what the others left.
+    const shares = [line('1', '11100', '11'), line('2', '5000', '11')]
+    const amounts = documentAmounts(shares, { ...idr, pricesIncludeTax: true })
+    expect(shares.map((l) => amounts.byKey[l.key]?.tax)).toEqual(['1100.0000', '990.0000'])
+    expect(amounts.subtotal).toBe('19010.0000')
   })
 
   it('linesFromServer normalizes decimals and makes new keys', () => {

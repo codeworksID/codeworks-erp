@@ -41,6 +41,8 @@
   "help.checklist.invoice.desc": "ग्राहक को बिल दें; स्टॉक और खाते अपने-आप अपडेट होते हैं।",
   "help.checklist.backup.title": "अपना पहला बैकअप लें",
   "help.checklist.backup.desc": "आपका डेटा इसी कंप्यूटर पर है, इसलिए एक कॉपी किसी सुरक्षित जगह रखें।",
+  "help.checklist.backupDone.title": "पहला बैकअप हो गया",
+  "help.checklist.backupDone.desc": "ऐप हर रात अपने आप एक बैकअप बनाता है। एक कॉपी कहीं और भी रखें।",
   "help.shell.welcome.title": "आपका स्वागत है",
   "help.shell.welcome.body": "आइए एक नज़र डालें। ऐरो कुंजियाँ या नीचे के बटन इस्तेमाल करें, और बाहर निकलने के लिए कभी भी Esc दबाएँ।",
   "help.shell.nav.title": "मुख्य मेनू",

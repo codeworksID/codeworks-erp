@@ -8,7 +8,7 @@
  * `dd-mm-yyyy`, `dd/mm/yy` and `yyyy-mm-dd` dates, `1.234.567,89` /
  * `1,234,567.89` amounts and a trailing `CR` (in) / `DB` (out) marker.
  */
-import { type FormatLocale, parseMoneyInput } from '@renderer/lib/format'
+import { dateInputToEpochSeconds, type FormatLocale, parseMoneyInput } from '@renderer/lib/format'
 import Papa from 'papaparse'
 
 export interface StatementMapping {
@@ -65,7 +65,7 @@ export function guessMapping(headers: string[]): StatementMapping {
   }
 }
 
-/** A statement date at 12:00 Jakarta time, as unix seconds; null if unreadable. */
+/** A statement date at local midnight, as unix seconds; null if unreadable. */
 export function parseStatementDate(raw: string | undefined): number | null {
   const s = (raw ?? '').trim()
   let y: number
@@ -84,11 +84,8 @@ export function parseStatementDate(raw: string | undefined): number | null {
     y = Number(match[3])
     if (y < 100) y += 2000
   }
-  const date = new Date(Date.UTC(y, m - 1, d, 5))
-  if (date.getUTCFullYear() !== y || date.getUTCMonth() !== m - 1 || date.getUTCDate() !== d) {
-    return null
-  }
-  return Math.floor(date.getTime() / 1000)
+  const pad = (n: number, width: number) => String(n).padStart(width, '0')
+  return dateInputToEpochSeconds(`${pad(y, 4)}-${pad(m, 2)}-${pad(d, 2)}`)
 }
 
 /** Signed amount from one cell (`CR` = in, `DB` = out); null if unreadable / empty. */

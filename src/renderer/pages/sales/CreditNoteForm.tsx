@@ -19,11 +19,11 @@ import {
   type LineErrors,
   LineItemsEditor,
   linesSignature,
-  linesTotals,
   newLineKey,
   normalizeDecimal,
   PartyCombobox,
   standardTaxRate,
+  useDocumentAmounts,
   useSaveShortcut,
   useTaxCodes,
   validateLines,
@@ -112,7 +112,7 @@ export function CreditNoteForm({
     invoiceId,
     invoiceId ? '' : customerId,
     reason,
-    pricesIncludeTax,
+    invoiceId ? '' : pricesIncludeTax,
     linesSignature(lines),
   ])
   const [baseline, setBaseline] = useState(sig)
@@ -166,7 +166,7 @@ export function CreditNoteForm({
         }))
         setMaxQty(Object.fromEntries(returnable.map((l) => [l.itemId, l.returnableQty])))
         setLines(next)
-        setBaseline(JSON.stringify([invoiceId, '', '', linesSignature(next)]))
+        setBaseline(JSON.stringify([invoiceId, '', '', '', linesSignature(next)]))
         if (next.length === 0) {
           toast?.({ title: t('sales.creditNote.nothingReturnable'), variant: 'destructive' })
         }
@@ -235,7 +235,7 @@ export function CreditNoteForm({
         ...(fromInvoice ? { invoiceId } : { customerId, currencyCode }),
         ...(issuedAtUtc !== undefined ? { issuedAtUtc } : {}),
         ...(reason.trim() ? { reason: reason.trim() } : {}),
-        ...(pricesIncludeTax ? { pricesIncludeTax: true } : {}),
+        pricesIncludeTax,
         lines: payloadLines,
       })
       if (!res.ok) {
@@ -287,7 +287,12 @@ export function CreditNoteForm({
         })),
     [invoices, f]
   )
-  const totals = savedTotals ?? linesTotals(lines)
+  const amounts = useDocumentAmounts(lines, {
+    side: 'sales',
+    currency: currencyCode,
+    pricesIncludeTax,
+  })
+  const totals = savedTotals ?? amounts
   const cancel = () => (dirty ? setConfirmCancel(true) : onCancel())
 
   return (
@@ -344,7 +349,10 @@ export function CreditNoteForm({
                 value={invoiceId}
                 onChange={(v) => {
                   setInvoiceId(v)
-                  if (!v) setLines([createEmptyLine(standardTaxRate())])
+                  if (!v) {
+                    setLines([createEmptyLine(standardTaxRate())])
+                    setPricesIncludeTax(false)
+                  }
                 }}
                 placeholder={t('sales.creditNote.noInvoice')}
                 clearable
@@ -410,11 +418,17 @@ export function CreditNoteForm({
               role="switch"
               aria-checked={pricesIncludeTax}
               checked={pricesIncludeTax}
+              disabled={fromInvoice}
               onChange={(e) => setPricesIncludeTax(e.target.checked)}
               className="h-4 w-4 accent-primary"
               data-testid="credit-note-prices-include-tax"
             />
             {t('documents.pricesIncludeTax')}
+            {fromInvoice && (
+              <span className="text-xs text-muted-foreground">
+                {t('sales.creditNote.taxFromInvoice')}
+              </span>
+            )}
           </label>
         </Card>
 
@@ -439,6 +453,7 @@ export function CreditNoteForm({
               onItemCreated={onItemCreated}
               side="sales"
               currency={currencyCode}
+              pricesIncludeTax={pricesIncludeTax}
               showDescription={!fromInvoice}
               lockItems={fromInvoice}
               allowAdd={!fromInvoice}

@@ -1,431 +1,155 @@
-# CodeWorks ERP: Release Runbook
+# Release runbook
 
-How to cut a Windows release, verify the signed auto-update path, advance the
-staged rollout, and roll back when something goes wrong. This is the operator
-document for the GitHub-Releases auto-updater wired in `src/main/updater.ts`
-(plan todo 33) and the code-signing contract in `docs/signing.md` (todo 32).
+How to make and publish a Windows release. Releases are unsigned and have no automatic
+updates yet; see [signing.md](signing.md) for both.
 
-Read `docs/signing.md` first if you are cutting the **first signed release**:
-it covers certificate procurement and the GitHub Actions secrets.
+## 1. Before building
 
-- [Where the release config lives](#where-the-release-config-lives)
-- [Pre-release checklist (do not skip)](#pre-release-checklist-do-not-skip)
-- [1. Cut the release](#1-cut-the-release)
-- [2. Verify the signed update on a test machine](#2-verify-the-signed-update-on-a-test-machine)
-- [3. Advance the staged rollout](#3-advance-the-staged-rollout)
-- [4. Rollback](#4-rollback)
-- [5. Emergency: I shipped a bug](#5-emergency-i-shipped-a-bug)
-- [Tauri preview build (optional)](#tauri-preview-build-optional)
-- [Release cadence](#release-cadence)
-
-## Where the release config lives
-
-Everything the shipped app trusts is baked into the **build**; only the
-rollout percentage is read at **runtime**.
-
-1. **Build-time variables** (CI env or `.env.production.local`, see
-   `.env.example` and [`signing.md`](signing.md)):
-   `MAIN_VITE_UPDATE_OWNER`,
-   `MAIN_VITE_UPDATE_REPO`, `MAIN_VITE_WIN_PUBLISHER_NAME` (required by
-   `npm run dist`). The same values feed electron-builder's static
-   `publish:` block / `app-update.yml` (via
-   `scripts/electron-builder.build-time.cjs`) and the runtime updater guard
-   (`src/main/updater.ts`), so they can no longer drift apart. A packaged app
-   ignores the customer's environment for all of them.
-2. **`UPDATE_STAGED_PERCENT` (runtime env on the client).** Gates whether the
-   update check runs at all. See [section 3](#3-advance-the-staged-rollout).
-
-## Pre-release checklist (do not skip)
-
-Run these in order. Every item blocks the release.
-
-- [ ] **1. Build-time variables are set for the release build.**
-  `MAIN_VITE_WIN_PUBLISHER_NAME` must be the **exact CN** of the cert you will
-  sign with (otherwise every update fails `ERR_UPDATER_INVALID_SIGNATURE`);
-  `MAIN_VITE_UPDATE_OWNER` / `MAIN_VITE_UPDATE_REPO` must name the Releases
-  repo. `ERP_ALLOW_UNCONFIGURED_BUILD` must NOT be set.
-  - How to read the exact CN: `Get-AuthenticodeSignature .\file.exe` shows the
-    `SignerCertificate.Subject` on a machine that has a signed build, or
-    inspect the `.pfx` with `openssl pkcs12 -in CodeWorks.pfx -clcerts -nokeys`
-    and read the `CN=` of the subject line.
-  - After `npm run dist`, check `release/win-unpacked/resources/app-update.yml`
-    contains `owner`, `repo` and `publisherName`.
-- [ ] **2. `LICENSE.txt` is present at the repo root.** The NSIS installer
-  shows the MIT licence on its license page (`electron-builder.yml` sets
-  `nsis.license: LICENSE.txt`). A missing file fails `npm run dist`.
-- [ ] **3. Full gate is green:** `npm run typecheck`, `npm run lint`,
-  `npm test`, `npm run build`. There is no CI
-  workflow in the repo yet, so run it on your PC, together with
-  `npm run test:parity` and `cargo test --workspace`.
-- [ ] **4. You are on `main`, working tree clean**, and you have the signing
-  secrets available to the build (see below). An unsigned installer in the
-  `release/` folder must never be uploaded as a real release.
-
-## 1. Cut the release
-
-Everything below is run from the repo root (the release checkout).
-
-### 1a. Bump the version
-
-`package.json` → `"version"` is the single source of truth. The artifact name
-and the GitHub release tag both derive from it.
-
-```bash
-# 0.1.0 → 0.2.0 (semver). Pre-1.0, hotfixes still bump the PATCH:
-# 0.1.0 → 0.1.1. See "Release cadence" at the bottom.
-npm version 0.2.0 --no-git-tag-version
-```
-
-The Tauri build and the version shown in the app read the same field. Add the
-changes to `CHANGELOG.md`.
-
-Do not push the tag manually; the GitHub Release (step 1d) is the tag. Commit
-the version bump together with any release-notes edits.
-
-### 1b. Build the signed installer
-
-`npm run dist` runs `electron-builder --config electron-builder.yml`
-(`package.json` `scripts.dist`), which builds the NSIS installer **and** emits
-`latest.yml`, the update metadata the updater fetches.
-
-Signing is env-driven and never committed (`docs/signing.md`):
+- [ ] The version in `package.json` is the new one. The app, the installer and the file name
+      all read it from there. Use `npm version 0.2.0 --no-git-tag-version`, which also updates
+      `package-lock.json`.
+- [ ] `CHANGELOG.md` has an entry for it.
+- [ ] `LICENSE.txt` is in the main folder. The installer shows it.
+- [ ] CI is green, or these all pass on your PC:
 
 ```powershell
-# Windows PowerShell (the supported release path; CI is windows-latest):
-$env:WIN_CSC_LINK = "C:\certs\CodeWorks.pfx"   # path to the .pfx works locally
-$env:WIN_CSC_KEY_PASSWORD = '...'              # the .pfx password
+npm run typecheck
+npm run lint
+npm test
+npm run test:parity
+npm run rust:test
+```
+
+## 2. Build
+
+```powershell
 npm run dist
 ```
 
-`WIN_CSC_LINK` also accepts the base64 string form; that is how the value is
-stored as a GitHub secret for CI (see `docs/signing.md`). A plain file path is
-simpler for a local run.
+This builds the app and its installer and writes `release\CodeWorks-ERP-<version>-x64.exe`.
+The first build takes ten minutes or more. It needs internet once, for NSIS and the WebView2
+setup file.
 
-On Linux/macOS the same env vars work for building, but **full NSIS packaging
-is Windows-only**. On a non-Windows host electron-builder needs `wine` to
-extract the uninstaller and will fail with `wine process failed ENOENT` (T31/T32
-learnings). Cut releases on Windows, or on the CI windows job.
+`npm run build` makes only the program, without an installer.
 
-Expected artifacts in `release/` (pattern `artifactName` in
-`electron-builder.yml`):
+## 3. Test on a spare PC
 
-```
-release/CodeWorks-ERP-0.2.0-x64.exe     # the NSIS installer
-release/CodeWorks-ERP-0.2.0-x64.exe.blockmap
-release/latest.yml                     # electron-updater metadata
-```
+Never skip the upgrade test. Use a PC or virtual machine without real data. A machine that has
+already run the new app does not import again, because it already has a database.
 
-The NSIS target is `x64` only (`electron-builder.yml` `win.target.arch`), so
-the artifact is always `CodeWorks-ERP-{version}-x64.exe`. The installer-smoke
-spec (`tests/e2e/installer-smoke.spec.ts`) checks that the produced exe is a
-real NSIS bundle (MZ header) with its `.blockmap` and a non-empty `latest.yml`
-carrying `version:` and `files:`. All are present after a
-clean `npm run dist`.
+**New install**
 
-**Verify it is signed** before uploading:
+- [ ] The installer shows the licence, installs, and the app starts.
 
-```powershell
-Get-AuthenticodeSignature ".\release\CodeWorks-ERP-0.2.0-x64.exe"
-# Status: Valid
-# SignerCertificate.Subject → CN must equal the publisherName you set in step 1.
-```
+**Uninstall keeps the data**
 
-An unsigned build logs `no signing info identified, signing is skipped`. If you
-see that in the build output, stop: an unsigned release is rejected by every
-client's verifier and must never be offered to users.
+- [ ] The first uninstall page has no checkbox. It says that the data stays and names the
+      folder.
+- [ ] After uninstalling, `%APPDATA%\com.codeworks.erp.desktop` still has `erp.db`,
+      `companies` and `backups`.
+- [ ] Install again: the app opens with the same companies and password, and does not import
+      0.1.0 again.
 
-### 1c. (Optional) Run the gate against the installer
+**Upgrade by hand over 0.2.0 or later**
 
-`npm run test:e2e:installer` checks the artifact shape (MZ header, `latest.yml`
-present). CI's windows job runs it via the `installer-smoke` Playwright project
-when `ERP_INSTALLER_PATH` points at the exe.
+- [ ] With the previous Tauri version installed, run the new setup. After the licence it goes
+      to the folder page. It never shows "Already Installed" and never offers to uninstall.
+- [ ] The app opens with its data. Windows' list of apps shows it once, with the new version.
+- [ ] Run the same setup again: it also goes straight through.
+- [ ] Run an older Tauri setup: it refuses before the first page. Uninstall the app and try
+      again: it still refuses.
 
-### 1d. Create the GitHub Release
+**Setup while the app is open**
 
-The tag **must** be `v{version}`; electron-updater's GitHub provider derives
-the version from the tag.
+- [ ] Leave a new invoice unsaved and run the setup. Setup asks to close the app. After **OK**
+      the app comes to the front with its question about unsaved changes.
+- [ ] Choose to stay. After about 30 seconds setup says the app is still open. The invoice is
+      still there. **Cancel** stops setup and the installed version still works.
+- [ ] Again, but save and close the app when asked: setup goes on by itself.
+- [ ] Uninstall with the app open: the same questions.
+- [ ] Leave the app open in a second Windows account: setup asks to close it there and does
+      not end it.
+- [ ] Run the setup with `/S` while an invoice is unsaved: the app shows its question. Without
+      an answer, setup ends with a non-zero exit code after about 30 seconds.
 
-With the GitHub CLI:
+**Upgrade from 0.1.0**
 
-```bash
-gh release create v0.2.0 \
-  "./release/CodeWorks-ERP-0.2.0-x64.exe" \
-  "./release/CodeWorks-ERP-0.2.0-x64.exe.blockmap" \
-  "./release/latest.yml" \
-  --title "CodeWorks ERP 0.2.0" \
-  --notes "See CHANGELOG / release notes here."
-```
+- [ ] Install 0.1.0, create a company and an invoice, and leave the app **open**.
+- [ ] Run the new installer. It asks to close the app, then removes 0.1.0 by itself.
+- [ ] Windows' list of apps shows CodeWorks ERP once, with the new version.
+- [ ] The new app opens with the company, the invoice and the same password.
+- [ ] `%APPDATA%\erp-desktop` is still there. It is the safety copy.
+- [ ] `C:\Program Files\CodeWorks ERP setup` is gone.
+- [ ] With 0.1.0 installed outside Program Files, setup stops and asks to remove it in Windows
+      Settings first. After that it installs, and the data is imported.
 
-Web UI equivalent (use this when `gh` is not installed; it is not guaranteed to
-be present on every operator machine):
+**Failed import**
 
-1. Repo → **Releases → Draft a new release**.
-2. **Choose a tag** → type `v0.2.0` → **Create new tag on publish** (or select
-   the existing tag from step 1a's push).
-3. Title: `CodeWorks ERP 0.2.0`.
-4. Attach the files from `release/` by dragging them onto the "Attach binaries"
-   box: `CodeWorks-ERP-0.2.0-x64.exe`, `CodeWorks-ERP-0.2.0-x64.exe.blockmap`, and
-   **`latest.yml`**.
-5. Publish.
+- [ ] Before the first start of the new app, move `%APPDATA%\erp-desktop\erp.db` aside and put
+      a text file with that name in its place. The app says what is wrong and closes. It does
+      not start with an empty company.
+- [ ] Put the real file back and start again: the data is imported.
 
-> `latest.yml` is not optional. Without it on the release, electron-updater
-> finds the release but no matching file and errors out. The exe alone is not a
-> working auto-update.
+**Windows 10 without WebView2**
 
-After publishing, sanity-check the release page: the tag exists, the exe name
-matches `CodeWorks-ERP-{version}-x64.exe` exactly (the updater matches
-`latest.yml` against it), and no unsigned artifacts are attached.
+- [ ] With internet, the installer adds WebView2 and the app starts.
+- [ ] Without internet, it stops with a message and 0.1.0 still works.
 
-### 1e. Smoke the staged cohort (0% first)
+## 4. Publish
 
-Before opening the floodgates, verify the pipeline on **one** machine running
-with the env override that forces a check (see
-[section 2](#2-verify-the-signed-update-on-a-test-machine)). Do NOT jump
-straight to a fleet-wide percent.
-
-## 2. Verify the signed update on a test machine
-
-What you prove here, in order:
-
-1. The feed points at your repo (baked `MAIN_VITE_UPDATE_OWNER` / `MAIN_VITE_UPDATE_REPO`).
-2. Signature verification passes end-to-end (drift guard + OS Authenticode).
-3. `checkForUpdates` runs and the renderer receives an `updater:status` push.
-
-Setup on a **clean Windows test machine** (VM or spare box):
-
-1. Install the **previous** release (the one currently live), e.g.
-   `CodeWorks-ERP-0.1.0-x64.exe`. Run it once so the app finishes first-boot and
-   writes its log.
-2. Close the app. Launch it forcing the update check (the feed owner/repo are
-   baked into the build; environment variables cannot change them):
+The tag is `v` plus the version. Keep the file name as it is: the README and the website link
+to it.
 
 ```powershell
-# PowerShell: set for the process, then start the app
-$env:UPDATE_STAGED_PERCENT = "100"   # force the check on this machine
-& "C:\Program Files\CodeWorks ERP\CodeWorks ERP.exe"
+gh release create v0.2.0 ".\release\CodeWorks-ERP-0.2.0-x64.exe" `
+  --repo <owner>/<repo> --title "CodeWorks ERP 0.2.0" --notes-file notes.md
 ```
 
-   The NSIS config is `oneClick: false` + `perMachine: true`
-   (`electron-builder.yml`), so the default install lands under
-   `C:\Program Files\CodeWorks ERP\` and the uninstaller lives in the same
-   folder. If the test machine chose a custom directory at install time, point
-   the command at that path instead.
+Then download the file from the release page and check that it installs.
 
-3. Watch the log. The file transport writes under the app's `userData`
-   directory; `src/main/log.ts` resolves
-   `app.getPath('userData')/logs/main.log`. For a packaged NSIS install,
-   `userData` is `%APPDATA%\{productName or name}`. On a stock install this is
-   `%APPDATA%\erp-desktop\`. If the file is not there, search `%APPDATA%` for a
-   `logs\main.log` folder:
+## 5. If a release is bad
 
-```powershell
-Get-Content "$env:APPDATA\erp-desktop\logs\main.log" -Wait
-```
+1. Remove it, so nobody else downloads it: `gh release delete v0.2.0 --yes --cleanup-tag`.
+   The version before it becomes the latest again.
+2. Fix the problem and release a higher version. Never reuse a version number.
+3. Do not tell people to install an older version over a newer one. The newer app may have
+   changed the database, and the older one cannot read that.
 
-   Expected lines, in order:
+Someone who upgraded from 0.1.0 still has their old data in `%APPDATA%\erp-desktop`, as it was
+on the day of the upgrade. Work done after that is only in the new app.
 
-```
-updater: feed configured            { provider: 'github', owner: ..., repo: ... }
-updater: signature verification wired
-updater: checkForUpdates invoked    { stagedPercent: 100 }
-updater: update-available           { info: { version: '0.2.0', ... } }
-updater: update-downloaded          { info: ... }
-```
+## What the installer does to version 0.1.0
 
-   The updater logs `updater: checkForUpdates invoked` when the dice roll lets
-   the check through (the plan's `update_check_invoked` marker is this log
-   line, plus the boot summary `boot: updater initialized`). If instead you
-   see:
+0.1.0 was made with Electron and has its own uninstaller in the same folder,
+`C:\Program Files\CodeWorks ERP`. The new installer (`src-tauri/installer/hooks.nsh`):
 
-```
-staged_rollout_skipped              { stagedPercent: 100, ... }
-```
+1. Installs WebView2 first if it is missing. If that fails, it stops and 0.1.0 is untouched.
+2. Finds 0.1.0 by its registry key and asks to close it if it is open. **Cancel** stops the
+   installer with 0.1.0 still in place.
+3. Runs a copy of the old uninstaller silently and waits. It is told to keep the data. If a
+   file is locked, the old uninstaller puts everything back. The copy is run from Program
+   Files, where only administrators can write. For the same reason a 0.1.0 outside Program
+   Files is not removed: setup asks the person to do it.
+4. If that fails three times, it shows what to do, with **Retry** and **Cancel**. After
+   **Cancel** nothing new is installed.
+5. Installs the new app. It copies the data from `%APPDATA%\erp-desktop` on its first start.
 
-   the percent env did not take (or is unset and defaulted wrong). Check the
-   spelling of `UPDATE_STAGED_PERCENT`.
+## Later upgrades and uninstalling
 
-4. A prompt appears when the download completes (`autoInstallOnAppQuit` is
-   `false`, so the app never installs on quit; the user confirms). The renderer
-   is told via the `updater:status` push channel
-   (`'available' | 'downloaded' | 'none' | 'progress' | 'error'`,
-   `src/main/updater.ts`).
+`hooks.nsh` changes four things in Tauri's installer. It replaces macros of Tauri's template,
+so read `installer.nsi` and run the tests above after every Tauri update.
 
-Negative check (equally important, run once): a smoke build made with
-`ERP_ALLOW_UNCONFIGURED_BUILD=1` logs
-`updater: disabled — no update feed was configured at build time` and boot is
-unaffected. A build without `MAIN_VITE_WIN_PUBLISHER_NAME` logs
-`updater: disabled — no Authenticode publisher name was baked into this build`.
+- **Data is never deleted.** Tauri's checkbox for that is gone. Uninstalling leaves these, for
+  every Windows user, and they can be deleted by hand:
+  - `%APPDATA%\com.codeworks.erp.desktop`: the companies, attachments, backups and logs.
+  - `%LOCALAPPDATA%\com.codeworks.erp.desktop`: the browser profile. It has caches and screen
+    settings, no books. The app makes a new one when it is missing.
+- **Upgrades go over the old files.** There is no page that offers to uninstall first.
+- **Older versions are refused.** The last installed version is kept in the registry, in
+  `HKLM\Software\CodeWorks\CodeWorks ERP`, value `LastVersion`. It stays after uninstalling.
+  Delete the value to go back on a test PC.
+- **The app is asked to close, never ended by force.** Setup waits 30 seconds, then asks again.
 
-## 3. Advance the staged rollout
-
-The staging mechanism is **client-side sampling read at runtime**, not a
-server-side percentage. `src/main/updater.ts` parses `UPDATE_STAGED_PERCENT`
-(0-100, default **100**) and rolls a die on every launch:
-
-```ts
-const dice = Math.random() * 100
-if (dice > stagedPercent) { /* log staged_rollout_skipped, skip checkForUpdates */ }
-```
-
-Semantics (asserted by `tests/updater-config.test.ts`):
-
-- **100 (or unset)**: every launch checks. The default is "everyone gets it".
-  The dangerous failure mode is silently disabling updates, so a missing or
-  bogus value falls back to full rollout.
-- **50**: roughly half of launches check and half skip, sampled **per launch,
-  per machine**, not per machine. A machine can check one day and skip the
-  next.
-- **0**: "almost nobody". `Math.random() * 100` can return exactly `0`, and
-  `0 > 0` is false, so a launch still occasionally checks. Not "literally
-  never", by design (see the inline comment in `updater.ts`).
-
-**Where the percent lives: it is an env var on each client at launch.** There
-is no release-side dial in the repo. To stage a rollout you use the fleet's
-default while pointing early-adopter machines at a higher value:
-
-1. **Ship the release** (cut it per section 1). Fleet defaults to whatever
-   `UPDATE_STAGED_PERCENT` their launcher sets. If the fleet launches with no
-   var at all, the default is 100 and everyone gets the update immediately, so
-   a staged rollout REQUIRES that the fleet launcher sets the var.
-2. **Drive the progression by raising what the fleet runs with**:
-   `UPDATE_STAGED_PERCENT=1` → `10` → `50` → `100` (the plan's documented
-   ramp; T33's learnings). Operators distribute the new launcher value however
-   the fleet is managed (Group Policy, startup script, installer default):
-   - `1`: a 1-in-100 sample exercises the real update path.
-   - `10`: a tenth of the fleet. Watch error logs and the
-     `staged_rollout_skipped` / `checkForUpdates invoked` mix in `main.log`
-     across machines.
-   - `50`: half the fleet, several days.
-   - `100`: full rollout, only after the earlier cohorts are clean.
-3. **Early-adopter machines** (QA, the beta box from section 2) run with
-   `UPDATE_STAGED_PERCENT=100` explicitly so they always get the newest build
-   regardless of the fleet's current percent.
-
-Because the sampling is per-launch, raising the fleet value does not "push" an
-update; it widens the share of launches that will notice one. A machine that
-already launched and skipped checks again on its next launch. There is no
-server-side kill switch and no way to target one machine remotely; rollback is
-the release-level action in section 4.
-
-> Do NOT skip the ramp for small releases. A hotfix under 1.0.0 still goes
-> `1 → 10 → 50 → 100`. See [Release cadence](#release-cadence).
-
-## 4. Rollback
-
-**Delete the GitHub Release.** electron-updater compares the latest available
-release against the installed version on the next check. When the new release
-is gone, the feed's newest version is the previous one, and a client that
-already updated to the bad build simply sees no newer version. Clients that had
-**not** yet updated never see the bad build at all.
-
-```bash
-gh release delete v0.2.0 --yes --cleanup-tag
-```
-
-Web UI equivalent: **Releases** → the release → **Delete** (confirm both the
-release and the tag).
-
-`--cleanup-tag` removes the `v0.2.0` tag too. If you delete only the release
-and leave the tag, re-publishing the same version later is awkward, and a
-stale tag for a deleted release can confuse tooling. Delete both when the
-rollback is permanent. For a re-cut of the SAME version (rare), keep the tag
-and re-upload to the existing release instead.
-
-**What to tell customers who already installed the bad build:**
-
-- The app does **not** auto-downgrade. `electron-updater` only moves forward.
-  A client on the bad version stays on it until a fixed release is shipped.
-- The fixed release (bumped version, e.g. `0.2.1`) rolls out through the same
-  staged path; that is what heals the installed base.
-- If the bad build is actively harmful (data-corrupting), tell affected users
-  to stop launching it and restore from their nightly backup
-  (`userData/backups`, todo 27) rather than waiting for the fix.
-- Support can identify affected users: the app's `logs/main.log` shows
-  `updater: update-downloaded`, and the installed version is listed under
-  `%APPDATA%\erp-desktop\` (or the install-time `userData` folder).
-
-**After deleting the release**, leave the staged rollout where it was (or back
-it down one notch) so the fixed release does not blast the whole fleet at once.
-
-## 5. Emergency: I shipped a bug
-
-Severity triage first. Most bugs are NOT data-corrupting and should be handled
-by cutting a fixed release, not by panicking users:
-
-- **Data-corrupting / security / crash-on-boot:** roll back the release
-  (section 4) immediately, then cut the fix. Users already on the bad build
-  need proactive contact.
-- **Cosmetic / functional-but-wrong:** do NOT delete the release. Cut a
-  patched version (`0.2.0` → `0.2.1`) and re-run the staged ramp. Deleting the
-  release to "fix" a minor bug forces every updated user to sit on the buggy
-  build until the patch ships; deletion only helps users who have NOT updated
-  yet, and the staged rollout already limited that population.
-
-Emergency sequence (data-corrupting case):
-
-1. `gh release delete vX.Y.Z --yes --cleanup-tag` (or web UI) stops the leak.
-2. Tell affected users to stop launching the app (see section 4 messaging).
-3. Fix on a branch, run the full gate (`typecheck` / `lint` / `test` /
-   `build`), bump PATCH, cut the fixed release.
-4. Re-run the ramp. Because the bad cohort already proved the pipeline,
-   `1 → 10 → 50 → 100` can move faster, but do not skip the lower rungs. The
-   discipline exists exactly for the emergency where you are sure it is fine.
-
-Post-mortem items (do them, they are cheap):
-
-- Grep the fleet's `main.log` reports for the bad-version `update-downloaded`
-  lines to size the affected cohort.
-- If the bug came from a config that drifted from the build (`publisherName`
-  vs cert CN, feed owner/repo), the pre-release checklist is where the guard
-  belongs. Add a bullet; do not rely on memory.
-
-## Tauri preview build (optional)
-
-The Tauri shell is a preview (`src-tauri/`), and its updater is a separate
-`tauri-plugin-updater` path. It is **off unless the build supplies all three
-values**; each is read with `option_env!`, so a build missing any of them
-registers no updater and the app reports `disabled`:
-
-- `TAURI_UPDATER_PUBKEY` — the minisign public key the downloaded update is
-  verified against;
-- `MAIN_VITE_UPDATE_OWNER` and `MAIN_VITE_UPDATE_REPO` — the GitHub release
-  feed (`https://github.com/<owner>/<repo>/releases/latest/download/latest.json`).
-
-`createUpdaterArtifacts` is **false** in `tauri.conf.json`; turn it on per
-build only, with the signing key in the environment:
-
-```powershell
-$env:TAURI_SIGNING_PRIVATE_KEY = "<minisign private key>"
-npm run tauri build -- --config '{"bundle":{"createUpdaterArtifacts":true}}'
-```
-
-The build emits the NSIS installer and its `.sig`. After uploading both to the
-release, write the manifest the Tauri updater polls from
-`releases/latest/download/latest.json`:
-
-```bash
-node scripts/tauri-latest-json.mjs 1.2.3 \
-  https://github.com/<owner>/<repo>/releases/download/v1.2.3/CodeWorks.ERP_1.2.3_x64-setup.exe \
-  CodeWorks.ERP_1.2.3_x64-setup.exe.sig latest.json
-```
-
-Upload `latest.json` next to the installer. The script trims the signature
-file and stamps `pub_date` at the moment it runs.
-
-## Release cadence
-
-- **Staged rollout is mandatory for every release, including hotfixes under
-  1.0.0.** "It's just a small fix" is exactly when a shortcut ships to 100% of
-  the fleet. Every release goes `1 → 10 → 50 → 100` with a soak at each rung
-  (minutes for a hotfix you are confident in, a day or more for anything that
-  touches data).
-- **The `v` prefix and the exact artifact name are load-bearing.** Tag
-  `v0.2.0` ↔ `package.json` version `0.2.0` ↔ `latest.yml` version ↔
-  `CodeWorks-ERP-0.2.0-x64.exe`. Mismatch any of them and the updater either
-  finds nothing or rejects the signature check.
-- **Releases are cut from `main`** after a green CI run on the pushed commit;
-  never from a local uncommitted tree.
-- The first signed release is the one that will hurt if the checklist is
-  skipped: verify `Get-AuthenticodeSignature` output on the artifact BEFORE
-  uploading, and confirm the CN matches BOTH `electron-builder.yml` and the
-  `expectedPublisher` default in `src/main/updater.ts`.
+For scripts, `/S` runs the installer silently. It asks the app to close, without a question of
+its own, and ends with a non-zero exit code if it could not finish. That includes an app that
+stayed open.

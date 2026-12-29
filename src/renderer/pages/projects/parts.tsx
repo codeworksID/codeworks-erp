@@ -24,7 +24,12 @@ import {
 } from '@renderer/components/ui/select'
 import { accountName } from '@renderer/i18n/active'
 import { useT } from '@renderer/i18n/LocaleProvider'
-import { useFormatters } from '@renderer/lib/format'
+import {
+  compareDays,
+  dateInputToEpochSeconds,
+  toDateInputValue,
+  useFormatters,
+} from '@renderer/lib/format'
 import { cn } from '@renderer/lib/utils'
 import { Field } from '@renderer/pages/shared/Field'
 import { useOptionalRoute } from '@renderer/router'
@@ -54,13 +59,12 @@ export type Category = (typeof CATEGORIES)[number]
 export type Act = (p: Promise<{ ok: true } | { ok: false; message: string }>) => Promise<boolean>
 
 export function todayInput(): string {
-  const d = new Date()
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+  return toDateInputValue(new Date())
 }
 
-/** `yyyy-mm-dd` → epoch seconds at local noon (safe across time zones). */
+/** `yyyy-mm-dd` → epoch seconds at local midnight, the date of a document. */
 export function toEpoch(date: string): number {
-  return Math.floor(new Date(`${date}T12:00:00`).getTime() / 1000)
+  return dateInputToEpochSeconds(date) ?? Number.NaN
 }
 
 /** True when the raw quantity input parses as a strictly positive decimal. */
@@ -167,7 +171,9 @@ export function TasksTab({ p, act }: { p: Detail; act: Act }) {
         {p.tasks.map((task) => {
           const Icon = STATUS_ICON[task.status]
           const overdue =
-            task.status !== 'done' && task.dueDate !== null && task.dueDate * 1000 < Date.now()
+            task.status !== 'done' &&
+            task.dueDate !== null &&
+            compareDays(task.dueDate, Date.now() / 1000) < 0
           return (
             <li key={task.id} className="flex items-center gap-3 px-3 py-2">
               <button

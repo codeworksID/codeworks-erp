@@ -80,6 +80,8 @@
   "hr.err.ATTENDANCE_NOT_FOUND": "Catatan ini sudah dihapus.",
   "nav.leave": "Cuti",
   "nav.expenses": "Klaim biaya",
+  "payroll.postAsk.title": "Bayar dan catat gaji {period}?",
+  "payroll.postAsk.body": "{amount} dibayar dari {account}. Jurnalnya bertanggal {date}, hari terakhir bulan itu.",
   "hr.tab.approvals": "Persetujuan",
   "hr.field.year": "Tahun",
   "hr.field.status": "Status",

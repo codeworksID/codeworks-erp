@@ -32,6 +32,7 @@ import { useFormatters } from '@renderer/lib/format'
 import { plainError } from '@renderer/lib/plainError'
 import { saveFile } from '@renderer/lib/saveFile'
 import { CSV_FORMULA_ESCAPE_RE } from '@shared/csvFormula'
+import { PRINT_HTML_MAX_CHARS } from '@shared/printLimits'
 import Papa from 'papaparse'
 import { useCallback, useState } from 'react'
 
@@ -190,6 +191,14 @@ export function ReportToolbar<T>({
         metaLine: t('ui.print.meta', { count: data.length, date: f.dateTime(new Date()) }),
         lang: f.locale,
       })
+      if (html.length > PRINT_HTML_MAX_CHARS) {
+        toast?.({
+          title: t('reports.tooLongTitle'),
+          description: t('reports.tooLongDetail'),
+          variant: 'destructive',
+        })
+        return
+      }
       const safeFilename = filename ?? defaultExportFilename(tableId)
       const res = await window.api.reportsToPdf({ html, filename: safeFilename })
       if (res.ok) {

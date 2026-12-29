@@ -2,7 +2,7 @@
  * Parity — payroll (payroll:*): employees, kasbon loans, the
  * BPJS / PPh 21 configuration and the monthly run life cycle.
  *
- * Runs against the TypeScript backend (oracle) and the Rust port.
+ * Runs against the Rust core.
  *
  * Covered here:
  *   - createEmployee / updateEmployee / listEmployees: codes, text cleanup,
@@ -24,7 +24,7 @@
  * that a staff user reaches nothing and a second administrator may act on
  * records another administrator created.
  */
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { ADMIN_WINDOW, DAY, STAFF_WINDOW, signInBoth } from './fixtures'
 import { BACKENDS, type Envelope, login, T0 } from './harness'
 import { startWithHost } from './host-kit'
@@ -49,8 +49,6 @@ import {
   type Totals,
   VALID_PAYLOADS,
 } from './payroll-kit'
-
-vi.mock('electron', async () => (await import('./host-kit')).hostElectronMock('payroll'))
 
 const LABEL = 'payroll'
 /** 2027-01-10T08:00:00Z. */

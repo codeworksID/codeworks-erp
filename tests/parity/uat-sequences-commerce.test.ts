@@ -5,11 +5,9 @@
  * skips numbers already used in their own table, soft-deleted or void
  * rows included, and never consumes a number.
  */
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { insertCustomer, STAFF_WINDOW, signInBoth } from './fixtures'
 import { BACKENDS, T0 } from './harness'
-
-vi.mock('electron', async () => (await import('./electron-mock')).electronMock)
 
 describe.each(BACKENDS)('UAT: commerce numbering ($name backend)', (backend) => {
   beforeEach(async () => {

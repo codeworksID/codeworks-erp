@@ -541,6 +541,7 @@ function AdjustmentEditor({
   const [lines, setLines] = useState<CountLine[]>([])
   const [reason, setReason] = useState('')
   const [dirty, setDirty] = useState(false)
+  const [saves, setSaves] = useState(0)
   const [onlyDiff, setOnlyDiff] = useState(false)
   const [saving, setSaving] = useState(false)
   const [confirmPost, setConfirmPost] = useState(false)
@@ -556,6 +557,7 @@ function AdjustmentEditor({
     setLines(toCountLines(a))
     setReason(a.reason ?? '')
     setDirty(false)
+    setSaves((n) => n + 1)
   }, [])
 
   useEffect(() => {
@@ -706,6 +708,7 @@ function AdjustmentEditor({
   return (
     <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
       <DialogContent
+        formKey={saves}
         className="flex max-h-[92vh] flex-col sm:max-w-5xl"
         data-testid="adjustment-editor"
       >

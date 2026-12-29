@@ -1,0 +1,113 @@
+# Checks and a test installer for every pull request and push to main.
+# Windows only: that is the one platform the app ships for.
+#
+# Nothing is published from here. The installer is kept as a workflow artifact
+# for two weeks; releases are cut by hand, see docs/release-runbook.md.
+
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    name: Checks
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+
+      # Reads rust-toolchain.toml: the pinned version, with rustfmt and clippy.
+      - name: Install Rust
+        run: rustup toolchain install
+
+      # src-tauri is a workspace of its own, with its own lock file.
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            .
+            src-tauri
+
+      - run: npm ci
+
+      - name: TypeScript
+        run: npm run typecheck
+
+      - name: Biome
+        run: npm run lint
+
+      - name: Unit tests
+        run: npm test
+
+      - name: Rust format
+        shell: bash
+        run: |
+          cargo fmt --all --check
+          cargo fmt --manifest-path src-tauri/Cargo.toml --check
+
+      # Tauri embeds the built screens, so they must exist before it compiles.
+      - name: Build the screens
+        run: npm run build:renderer
+
+      - name: Clippy
+        shell: bash
+        run: |
+          cargo clippy --workspace --all-targets --locked -- -D warnings
+          cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets --locked -- -D warnings
+
+      - name: Rust tests
+        shell: bash
+        run: |
+          cargo test --workspace --locked
+          cargo test --manifest-path src-tauri/Cargo.toml --locked
+
+      # The same requests against the TypeScript and the Rust backend.
+      - name: Parity tests
+        run: npm run test:parity
+
+  installer:
+    name: Installer
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+
+      - name: Install Rust
+        run: rustup toolchain install
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+
+      - run: npm ci
+
+      # No signing certificate and no updater key: unsigned, updater off.
+      - name: Build the installer
+        run: npm run dist
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: installer
+          path: release/CodeWorks-ERP-*-x64.exe
+          if-no-files-found: error
+          retention-days: 14

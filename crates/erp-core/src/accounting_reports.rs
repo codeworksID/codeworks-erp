@@ -10,6 +10,8 @@
 //! service sorts in JavaScript (due date, then document id) is reproduced here
 //! because no SQL clause defines it.
 
+use std::collections::HashMap;
+
 use rusqlite::types::Value as SqlValue;
 use rusqlite::{params, params_from_iter, Connection, OptionalExtension};
 use rust_decimal::Decimal;
@@ -19,14 +21,11 @@ use crate::accounting::line_to_base;
 use crate::error::CoreError;
 use crate::jsfmt::{parse_decimal, round_significant};
 use crate::money::money;
-use crate::{guard, validate, Core};
+use crate::{guard, localtime, validate, Core};
 
 /// Canonical AR / AP account codes (`service.ts:73,76`).
 const AR_ACCOUNT_CODE: &str = "1200";
 const AP_ACCOUNT_CODE: &str = "2100";
-
-/// One day in seconds (`86_400` in `agingBucketFor`).
-const DAY: i64 = 86_400;
 
 fn overflow() -> CoreError {
     CoreError::Invalid("[DecimalError] overflow".to_string())
@@ -47,6 +46,7 @@ fn d_sub(left: Decimal, right: Decimal) -> Result<Decimal, CoreError> {
 }
 
 /// Read `asOf` (validation already guarantees an integer ≥ 0 when required).
+/// Balances and open items hold everything dated on that local day.
 fn as_of(payload: &Value, fallback: i64) -> i64 {
     payload
         .get("asOf")
@@ -74,7 +74,7 @@ fn table_exists(conn: &Connection, table: &str) -> rusqlite::Result<bool> {
 
 // ── Account balance ──────────────────────────────────────────────────────
 
-/// `getAccountBalance`: Σdebit − Σcredit at or before `asOf`, in the base
+/// `getAccountBalance`: Σdebit − Σcredit up to the day of `asOf`, in the base
 /// currency.
 fn account_balance(conn: &Connection, payload: &Value, now: i64) -> Result<Value, CoreError> {
     let account_id = payload
@@ -83,6 +83,7 @@ fn account_balance(conn: &Connection, payload: &Value, now: i64) -> Result<Value
         .unwrap_or_default();
     let as_of = as_of(payload, now);
 
+    let base = crate::region::base_currency(conn);
     let mut balance = Decimal::ZERO;
     {
         let mut statement = conn.prepare(
@@ -90,7 +91,7 @@ fn account_balance(conn: &Connection, payload: &Value, now: i64) -> Result<Value
              JOIN journal_entries e ON e.id = l.journal_entry_id
              WHERE l.account_id = ? AND e.deleted_at IS NULL AND e.ts_utc <= ?",
         )?;
-        let rows = statement.query_map(params![account_id, as_of], |row| {
+        let rows = statement.query_map(params![account_id, localtime::day_end(as_of)], |row| {
             Ok((
                 row.get::<_, String>(0)?,
                 row.get::<_, String>(1)?,
@@ -100,8 +101,8 @@ fn account_balance(conn: &Connection, payload: &Value, now: i64) -> Result<Value
         })?;
         for row in rows {
             let (debit, credit, currency, rate) = row?;
-            let debit = line_to_base(conn, &parse_decimal(&debit)?, &currency, &rate)?;
-            let credit = line_to_base(conn, &parse_decimal(&credit)?, &currency, &rate)?;
+            let debit = line_to_base(&base, &parse_decimal(&debit)?, &currency, &rate)?;
+            let credit = line_to_base(&base, &parse_decimal(&credit)?, &currency, &rate)?;
             balance = d_add(balance, debit)?;
             balance = d_sub(balance, credit)?;
         }
@@ -129,7 +130,7 @@ fn is_account_type(value: &str) -> bool {
 }
 
 /// `getTrialBalance`: every account in code order with its base-currency
-/// Σdebit / Σcredit over every live line at or before `asOf`.
+/// Σdebit / Σcredit over every live line up to the day of `asOf`.
 fn trial_balance(conn: &Connection, payload: &Value, now: i64) -> Result<Value, CoreError> {
     let as_of = as_of(payload, now);
 
@@ -151,6 +152,7 @@ fn trial_balance(conn: &Connection, payload: &Value, now: i64) -> Result<Value, 
         accounts
     };
 
+    let base = crate::region::base_currency(conn);
     // Per-account totals, keyed by account id; the key set is tiny.
     let mut sums: Vec<(String, Decimal, Decimal)> = Vec::new();
     {
@@ -159,7 +161,7 @@ fn trial_balance(conn: &Connection, payload: &Value, now: i64) -> Result<Value, 
              FROM journal_entry_lines l JOIN journal_entries e ON e.id = l.journal_entry_id
              WHERE e.deleted_at IS NULL AND e.ts_utc <= ?",
         )?;
-        let rows = statement.query_map(params![as_of], |row| {
+        let rows = statement.query_map(params![localtime::day_end(as_of)], |row| {
             Ok((
                 row.get::<_, String>(0)?,
                 row.get::<_, String>(1)?,
@@ -170,8 +172,8 @@ fn trial_balance(conn: &Connection, payload: &Value, now: i64) -> Result<Value, 
         })?;
         for row in rows {
             let (account_id, debit, credit, currency, rate) = row?;
-            let debit = line_to_base(conn, &parse_decimal(&debit)?, &currency, &rate)?;
-            let credit = line_to_base(conn, &parse_decimal(&credit)?, &currency, &rate)?;
+            let debit = line_to_base(&base, &parse_decimal(&debit)?, &currency, &rate)?;
+            let credit = line_to_base(&base, &parse_decimal(&credit)?, &currency, &rate)?;
             let index = match sums.iter().position(|(id, _, _)| id == &account_id) {
                 Some(index) => index,
                 None => {
@@ -341,7 +343,7 @@ fn find_anchor_account(conn: &Connection, spec: &OpenSpec) -> rusqlite::Result<O
     Ok(by_name)
 }
 
-/// `listOpenItemsCore`: the anchor-account lines dated on/before `asOf`,
+/// `listOpenItemsCore`: the anchor-account lines dated up to the day of `asOf`,
 /// summed per document (post + void, payments, credit / debit notes).
 pub(crate) fn list_open_items(
     conn: &Connection,
@@ -404,7 +406,7 @@ pub(crate) fn list_open_items(
     binds.extend(case_params);
     binds.extend(join_params);
     binds.push(SqlValue::Text(account_id));
-    binds.push(SqlValue::Integer(as_of));
+    binds.push(SqlValue::Integer(localtime::day_end(as_of)));
     binds.extend(ref_types);
 
     let rows: Vec<(Option<String>, String, String, String, String)> = {
@@ -422,21 +424,26 @@ pub(crate) fn list_open_items(
     };
 
     // Insertion order matches the TypeScript `Map`; the report is bucketed.
+    let base = crate::region::base_currency(conn);
     let mut per_doc: Vec<(String, Decimal)> = Vec::new();
+    let mut index_of: HashMap<String, usize> = HashMap::new();
     for (doc_id, debit, credit, currency, rate) in rows {
         let Some(doc_id) = doc_id else { continue };
         let net = d_sub(
-            line_to_base(conn, &parse_decimal(&debit)?, &currency, &rate)?,
-            line_to_base(conn, &parse_decimal(&credit)?, &currency, &rate)?,
+            line_to_base(&base, &parse_decimal(&debit)?, &currency, &rate)?,
+            line_to_base(&base, &parse_decimal(&credit)?, &currency, &rate)?,
         )?;
         let signed = if spec.sign == 1 {
             net
         } else {
             d_sub(Decimal::ZERO, net)?
         };
-        match per_doc.iter().position(|(id, _)| id == &doc_id) {
-            Some(index) => per_doc[index].1 = d_add(per_doc[index].1, signed)?,
-            None => per_doc.push((doc_id, signed)),
+        match index_of.get(&doc_id) {
+            Some(&index) => per_doc[index].1 = d_add(per_doc[index].1, signed)?,
+            None => {
+                index_of.insert(doc_id.clone(), per_doc.len());
+                per_doc.push((doc_id, signed));
+            }
         }
     }
 
@@ -484,13 +491,12 @@ pub(crate) fn list_open_items(
 }
 
 /// `agingBucketFor`: `current` when not yet due, then 1-30 / 31-60 / 61-90 /
-/// 90+ days overdue (`Math.ceil` of the day difference).
+/// 90+ days overdue. Days are calendar days: due today is not yet overdue.
 pub(crate) fn aging_bucket_for(as_of: i64, due_at_utc: i64) -> &'static str {
-    if due_at_utc >= as_of {
-        return "current";
-    }
-    let days_overdue = (as_of - due_at_utc + DAY - 1) / DAY;
-    if days_overdue <= 30 {
+    let days_overdue = localtime::day_number(as_of) - localtime::day_number(due_at_utc);
+    if days_overdue <= 0 {
+        "current"
+    } else if days_overdue <= 30 {
         "b0_30"
     } else if days_overdue <= 60 {
         "b31_60"

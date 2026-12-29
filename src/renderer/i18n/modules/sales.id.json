@@ -191,7 +191,7 @@
   "sales.detail.voidTitle": "Batalkan faktur ini?",
   "sales.detail.voidBody": "{number} akan dibalik di buku besar dan stok dikembalikan. Batalkan dulu pembayarannya bila ada.",
   "sales.detail.deleteTitle": "Hapus draf ini?",
-  "sales.detail.deleteBody": "Draf {number} akan dipindahkan ke tempat sampah.",
+  "sales.detail.deleteBody": "Draf {number} akan dipindahkan ke Sampah.",
   "sales.detail.deleted": "Draf dihapus",
   "sales.detail.send": "Tandai Terkirim",
   "sales.detail.accept": "Diterima",
@@ -555,5 +555,13 @@
   "projects.form.pph42@world": "Pajak dipotong klien %",
   "projects.form.pph42Hint@world": "Isi 0 kalau klien membayar penuh.",
   "projects.wh.pph42@world": "Pajak dipotong",
-  "projects.wh.hint42@world": "Kalau klien memotong pajak dan membayar sisanya, catat di sini: fakturnya lunas. Simpan bukti potong dari klien."
+  "projects.wh.hint42@world": "Kalau klien memotong pajak dan membayar sisanya, catat di sini: fakturnya lunas. Simpan bukti potong dari klien.",
+  "sales.creditNote.taxFromInvoice": "(mengikuti faktur)",
+  "sales.progress.partly_delivered": "Dikirim sebagian",
+  "sales.progress.delivered": "Sudah dikirim, belum difaktur",
+  "sales.progress.partly_invoiced": "Difaktur sebagian",
+  "sales.progress.services_left": "Jasa belum difaktur",
+  "sales.detail.invoiceDelivery": "Buat faktur untuk {number}",
+  "sales.detail.deliveryInvoiced": "Faktur disimpan sebagai draf",
+  "sales.detail.openDeliveries": "Buka surat jalan"
 }

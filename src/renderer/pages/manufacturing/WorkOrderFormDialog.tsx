@@ -324,6 +324,7 @@ export function WorkOrderFormDialog({ workOrderId, onClose, onSaved }: WorkOrder
               >
                 <MoneyInput
                   value={labourCostPerUnit}
+                  currency="base"
                   onChange={setLabourCostPerUnit}
                   data-testid="work-order-labour"
                 />
@@ -334,6 +335,7 @@ export function WorkOrderFormDialog({ workOrderId, onClose, onSaved }: WorkOrder
               >
                 <MoneyInput
                   value={overheadCostPerUnit}
+                  currency="base"
                   onChange={setOverheadCostPerUnit}
                   data-testid="work-order-overhead"
                 />

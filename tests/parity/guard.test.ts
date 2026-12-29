@@ -1,7 +1,7 @@
 /**
  * Parity — the gate in front of every channel.
  *
- * Runs against the TypeScript backend (oracle) and the Rust port.
+ * Runs against the Rust core.
  *
  * Covered (security requirements of the foundation plan; the ported list
  * below was extended plan by plan until tauri-port-remaining ported the rest):
@@ -19,7 +19,9 @@
  *     tauri-port-remaining: none answers IPC_HANDLER_NOT_IMPLEMENTED), an
  *     unknown name answers IPC_UNKNOWN_CHANNEL.
  */
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { policyFor } from '../../src/shared/channel-policy'
+import { ipcChannels } from '../../src/shared/ipc'
 import {
   BACKENDS,
   type Backend,
@@ -30,11 +32,6 @@ import {
   STAFF,
   T0,
 } from './harness'
-
-vi.mock('electron', async () => (await import('./electron-mock')).electronMock)
-
-const { ipcChannels } = await import('../../src/shared/ipc')
-const { policyFor } = await import('../../src/main/auth/ipc-policy')
 
 const ALL_CHANNELS = Object.keys(ipcChannels).sort()
 const PUBLIC_CHANNELS = ALL_CHANNELS.filter((c) => policyFor(c) === 'public')
@@ -65,7 +62,7 @@ describe.each(BACKENDS)('channel gate ($name backend)', (backend) => {
   describe('access', () => {
     it('answers UNAUTHENTICATED on every non-public channel without a session', async () => {
       const nonPublic = ALL_CHANNELS.filter((c) => !PUBLIC_CHANNELS.includes(c))
-      expect(nonPublic.length).toBe(405)
+      expect(nonPublic.length).toBe(407)
       for (const channel of nonPublic) {
         const res = await backend.invoke(channel, {}, OTHER_WINDOW)
         expect(res, channel).toEqual({
@@ -344,7 +341,7 @@ describe('channel gate (rust backend only)', () => {
   })
 
   it('has every registry channel ported: none answers IPC_HANDLER_NOT_IMPLEMENTED', async () => {
-    expect(ALL_CHANNELS.length).toBe(415)
+    expect(ALL_CHANNELS.length).toBe(418)
     const notPorted: string[] = []
     for (const channel of ALL_CHANNELS) {
       const res = await rustBackend.invoke(channel, {}, ADMIN_WINDOW)

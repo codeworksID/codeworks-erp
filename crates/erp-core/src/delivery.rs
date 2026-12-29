@@ -17,6 +17,7 @@ use crate::inventory::{self, StockMoveInput};
 use crate::jsfmt;
 use crate::masters;
 use crate::money;
+use crate::order_progress::{self, SALES};
 use crate::pricing;
 use crate::sales;
 use crate::sequences;
@@ -647,7 +648,8 @@ fn ship_delivery(conn: &Connection, now: i64, actor: Option<&str>, id: &str) -> 
         &JournalInput {
             ts_utc: ts,
             memo: format!(
-                "Surat jalan {}",
+                "{} {}",
+                accounting::memo_text(&transaction, "Surat jalan", "Delivery note"),
                 before
                     .document_number
                     .clone()
@@ -774,7 +776,8 @@ fn void_delivery(conn: &Connection, now: i64, actor: Option<&str>, id: &str) -> 
         id,
         "delivery_order_void",
         &format!(
-            "Batal surat jalan {}",
+            "{} {}",
+            accounting::memo_text(&transaction, "Batal surat jalan", "Void delivery note"),
             before
                 .document_number
                 .clone()
@@ -851,35 +854,38 @@ fn invoice_delivery(
         return Err(format!("not_shipped: surat jalan is {}", doc.status));
     }
     let lines = lines_of(conn, &id)?;
-    let currency = match &doc.sales_order_id {
-        Some(sales_order_id) => conn
-            .query_row(
-                "SELECT currency_code FROM sales_orders WHERE id = ?",
-                params![sales_order_id],
-                |row| row.get::<_, String>(0),
-            )
-            .optional()
-            .map_err(|error| sqlite_message(&error))?
-            .unwrap_or_else(|| crate::region::base_currency(conn)),
-        None => crate::region::base_currency(conn),
+    let order: Option<(String, i64)> = conn
+        .query_row(
+            "SELECT currency_code, prices_include_tax FROM sales_orders WHERE id = ?",
+            params![doc.sales_order_id],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .optional()
+        .map_err(|error| sqlite_message(&error))?;
+    let (currency, prices_include_tax) = match order {
+        Some((currency, flag)) => (currency, flag == 1),
+        None => (crate::region::base_currency(conn), false),
     };
     let mut invoice_lines = Vec::new();
     for line in &lines {
         if let Some(order_line_id) = &line.order_line_id {
-            let price: Option<(String, String)> = conn
+            let price: Option<(String, String, Option<String>)> = conn
                 .query_row(
-                    "SELECT unit_price, tax_rate FROM sales_order_lines WHERE id = ?",
+                    "SELECT unit_price, tax_rate, tax_code_id FROM sales_order_lines WHERE id = ?",
                     params![order_line_id],
-                    |row| Ok((row.get(0)?, row.get(1)?)),
+                    |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
                 )
                 .optional()
                 .map_err(|error| sqlite_message(&error))?;
-            if let Some((unit_price, tax_rate)) = price {
+            if let Some((unit_price, tax_rate, tax_code_id)) = price {
+                let tax_code_id =
+                    commerce::carried_tax_code(conn, tax_code_id.as_deref(), &tax_rate, "sales");
                 invoice_lines.push(json!({
                     "itemId": line.item_id,
                     "qty": line.qty,
                     "unitPrice": unit_price,
                     "taxRate": tax_rate,
+                    "taxCodeId": tax_code_id,
                 }));
                 continue;
             }
@@ -892,9 +898,27 @@ fn invoice_delivery(
             "unitPrice": priced.get("price").cloned().unwrap_or(Value::Null),
         }));
     }
+    if let Some(sales_order_id) = &doc.sales_order_id {
+        // Services never get a delivery note: the first invoice of the order
+        // takes them. They come last and can be taken out of the draft.
+        let services = order_progress::open_services(conn, &SALES, sales_order_id)
+            .map_err(|error| error.to_string())?;
+        for service in services {
+            let code = service.tax_code_id.as_deref();
+            invoice_lines.push(json!({
+                "itemId": service.item_id,
+                "qty": service.qty,
+                "unitPrice": service.unit_price,
+                "taxRate": service.tax_rate,
+                "taxCodeId": commerce::carried_tax_code(conn, code, &service.tax_rate, "sales"),
+            }));
+        }
+    }
     let mut invoice_payload = Map::new();
+    invoice_payload.insert("salesOrderId".to_string(), json!(doc.sales_order_id));
     invoice_payload.insert("customerId".to_string(), json!(doc.customer_id));
     invoice_payload.insert("currencyCode".to_string(), json!(currency));
+    invoice_payload.insert("pricesIncludeTax".to_string(), json!(prices_include_tax));
     invoice_payload.insert("lines".to_string(), Value::Array(invoice_lines));
     if let Some(issued_at) = opt_int(payload, "issuedAtUtc") {
         invoice_payload.insert("issuedAtUtc".to_string(), json!(issued_at));
@@ -902,9 +926,14 @@ fn invoice_delivery(
     let transaction = conn
         .unchecked_transaction()
         .map_err(|error| sqlite_message(&error))?;
-    let invoice =
-        sales::create_invoice_in_tx(&transaction, now, actor, &Value::Object(invoice_payload))
-            .map_err(|error| error.to_string())?;
+    let invoice = sales::create_delivery_invoice_in_tx(
+        &transaction,
+        now,
+        actor,
+        &Value::Object(invoice_payload),
+        &id,
+    )
+    .map_err(|error| error.to_string())?;
     let invoice_id = invoice
         .get("id")
         .and_then(Value::as_str)
@@ -912,17 +941,15 @@ fn invoice_delivery(
         .to_string();
     transaction
         .execute(
-            "UPDATE sales_invoices SET delivery_order_id = ? WHERE id = ?",
-            params![id, invoice_id],
-        )
-        .map_err(|error| sqlite_message(&error))?;
-    transaction
-        .execute(
             "UPDATE delivery_orders SET status = 'invoiced', invoice_id = ?, updated_at = ? \
              WHERE id = ? AND status = 'shipped'",
             params![invoice_id, now, id],
         )
         .map_err(|error| sqlite_message(&error))?;
+    if let Some(sales_order_id) = &doc.sales_order_id {
+        order_progress::sync(&transaction, &SALES, sales_order_id, now)
+            .map_err(|error| error.to_string())?;
+    }
     transaction
         .commit()
         .map_err(|error| sqlite_message(&error))?;

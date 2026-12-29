@@ -1,7 +1,7 @@
 /**
  * Parity — surat jalan (delivery:*).
  *
- * Runs against the TypeScript backend (oracle) and the Rust port.
+ * Runs against the Rust core.
  *
  * Covered:
  *   - delivery:create from a confirmed sales order and for a customer
@@ -26,7 +26,7 @@
  * Sales orders, items, stock and price lists come from SQL fixtures (sales
  * and pricing are in the same port wave).
  */
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import {
   ADMIN_WINDOW,
   DAY,
@@ -37,14 +37,6 @@ import {
   signInBoth,
 } from './fixtures'
 import { BACKENDS, type Envelope, T0 } from './harness'
-
-vi.mock('electron', async () => {
-  const { electronMock } = await import('./electron-mock')
-  const { tmpdir: tmp } = await import('node:os')
-  const { join: j } = await import('node:path')
-  const dir = j(tmp(), 'erp-parity-ts-delivery')
-  return { ...electronMock, app: { ...electronMock.app, getPath: () => dir } }
-})
 
 const NANOID = /^[A-Za-z0-9_-]{21}$/
 const GUEST_WINDOW = 3
@@ -1279,15 +1271,16 @@ describe.each(BACKENDS)('delivery ($name backend)', (backend) => {
         {
           document_number: 'INV-001/2027',
           customer_id: C1,
-          sales_order_id: null,
+          sales_order_id: SO1,
           delivery_order_id: id,
           currency_code: 'IDR',
           fx_rate_locked: '1',
           fx_rate_locked_at: null,
-          // 4 × 19999.99 + 2.5 × 50000 = 204999.96; 11 % = 22549.9956 → 22549
-          subtotal: '204999.9600',
+          // 4 × 19999.99 + 2.5 × 50000 = 204999.96; 11 % = 22549.9956 → 22549.
+          // The order's untaxed service (50000) comes along on its first invoice.
+          subtotal: '254999.9600',
           tax_amount: '22549.0000',
-          total: '227548.9600',
+          total: '277548.9600',
           status: 'draft',
           issued_at_utc: T0 + 1200,
           due_at_utc: T0 + 1200 + 14 * DAY,
@@ -1319,6 +1312,14 @@ describe.each(BACKENDS)('delivery ($name backend)', (backend) => {
           tax_rate: '11',
           currency_code: 'IDR',
         },
+        {
+          item_id: SVC,
+          qty: '1.0000',
+          unit_price: '50000.0000',
+          line_total: '50000.0000',
+          tax_rate: '0',
+          currency_code: 'IDR',
+        },
       ])
       expect(
         await backend.sql(
@@ -1335,10 +1336,11 @@ describe.each(BACKENDS)('delivery ($name backend)', (backend) => {
           invoiceNumber: 'INV-001/2027',
         },
       })
-      // The order itself is not consumed by the invoice.
-      expect(await backend.sql('SELECT status FROM sales_orders WHERE id = ?', [SO1])).toEqual([
-        { status: 'confirmed' },
-      ])
+      // Part of the order is still to be delivered, so it stays open.
+      expect((await call('sales:getOrder', { id: SO1 })).order).toMatchObject({
+        status: 'confirmed',
+        progress: 'partly_invoiced',
+      })
       // TS quirk: invoicing writes the invoice's audit row but none for the surat jalan.
       expect((await auditRows('delivery_order')).map((a) => a.action)).toEqual(['create', 'update'])
       const inv = await auditRows('sales_invoice')
@@ -1442,6 +1444,191 @@ describe.each(BACKENDS)('delivery ($name backend)', (backend) => {
         { id: 'x', issuedAtUtc: 1.5 },
         { id: 'x', issuedAtUtc: '1' },
       ])
+    })
+  })
+
+  // ── the invoice of a surat jalan (sales:*) ───────────────────────────────
+
+  describe('the invoice of a surat jalan', () => {
+    /** Debit minus credit of one account over every live entry. */
+    async function balance(code: string): Promise<string> {
+      const rows = await backend.sql<{ b: number | null }>(
+        `SELECT SUM(CAST(l.debit AS REAL) - CAST(l.credit AS REAL)) AS b
+         FROM journal_entry_lines l
+         JOIN journal_entries e ON e.id = l.journal_entry_id
+         JOIN chart_of_accounts a ON a.id = l.account_id
+         WHERE a.code = ? AND e.deleted_at IS NULL`,
+        [code]
+      )
+      return (rows[0]?.b ?? 0).toFixed(4)
+    }
+
+    async function invoiced(payload?: unknown): Promise<{ id: string; invoiceId: string }> {
+      const id = await createShipped(payload)
+      const res = await call('delivery:invoice', { id })
+      if (res.ok !== true) throw new Error(`invoice failed: ${JSON.stringify(res)}`)
+      return { id, invoiceId: res.invoiceId as string }
+    }
+
+    async function must(channel: string, payload: unknown): Promise<Envelope> {
+      const res = await call(channel, payload)
+      if (res.ok !== true) throw new Error(`${channel} failed: ${JSON.stringify(res)}`)
+      return res
+    }
+
+    async function deliveryLink(id: string) {
+      return backend.sql('SELECT status, invoice_id FROM delivery_orders WHERE id = ?', [id])
+    }
+
+    async function lines(refId: string) {
+      return (await ledger(refId)).map((l) => [l.ref_type, l.code, l.debit, l.credit])
+    }
+
+    it('posting moves the cost from 1310 to 5100 and no stock; voiding puts it back', async () => {
+      const { id, invoiceId } = await invoiced()
+      expect([await balance('1310'), await balance('5100')]).toEqual(['9938.2716', '0.0000'])
+      const stockBefore = await levels()
+      const movesBefore = await movements()
+      expect(movesBefore).toHaveLength(2)
+      // The average moves after shipping: the invoice still books the shipped cost.
+      await backend.exec(
+        "UPDATE stock_levels SET avg_cost = '9999.0000' WHERE item_id = ? AND warehouse_id = ?",
+        [IT_A, WH2]
+      )
+      const stockAfterEdit = await levels()
+      expect(stockAfterEdit).not.toEqual(stockBefore)
+
+      await must('sales:postInvoice', { invoiceId })
+      expect(await movements()).toEqual(movesBefore)
+      expect(await levels()).toEqual(stockAfterEdit)
+      const posted = await lines(invoiceId)
+      expect([...posted].sort()).toEqual(
+        [
+          ['sales_invoice', '1200', '277548.9600', '0.0000'],
+          ['sales_invoice', '4100', '0.0000', '254999.9600'],
+          ['sales_invoice', '2200', '0.0000', '22549.0000'],
+          ['sales_invoice', '5100', '9938.2716', '0.0000'],
+          ['sales_invoice', '1310', '0.0000', '9938.2716'],
+        ].sort()
+      )
+      expect([
+        await balance('1310'),
+        await balance('5100'),
+        await balance('1300'),
+        await balance('1200'),
+      ]).toEqual(['0.0000', '9938.2716', '-9938.2716', '277548.9600'])
+      expect(await deliveryLink(id)).toEqual([{ status: 'invoiced', invoice_id: invoiceId }])
+      // The surat jalan stays closed while its invoice is posted.
+      expect(await outcome('delivery:void', { id })).toEqual({
+        kind: 'failure',
+        message: 'delivery_invoiced: void or delete its invoice first',
+      })
+
+      await must('sales:voidInvoice', { invoiceId })
+      expect(await movements()).toEqual(movesBefore)
+      expect(await levels()).toEqual(stockAfterEdit)
+      // The reversal keeps the line order and swaps the sides.
+      expect((await lines(invoiceId)).slice(posted.length)).toEqual(
+        posted.map(([, code, debit, credit]) => ['sales_invoice_void', code, credit, debit])
+      )
+      expect([
+        await balance('1310'),
+        await balance('5100'),
+        await balance('1300'),
+        await balance('1200'),
+        await balance('4100'),
+        await balance('2200'),
+      ]).toEqual(['9938.2716', '0.0000', '-9938.2716', '0.0000', '0.0000', '0.0000'])
+      expect(await deliveryLink(id)).toEqual([{ status: 'shipped', invoice_id: null }])
+
+      // It can be invoiced again, or cancelled: the goods come back once.
+      const again = (await must('delivery:invoice', { id })).invoiceId as string
+      expect(again).not.toBe(invoiceId)
+      await must('sales:deleteInvoice', { invoiceId: again })
+      expect(await deliveryLink(id)).toEqual([{ status: 'shipped', invoice_id: null }])
+      await must('delivery:void', { id })
+      expect([await balance('1310'), await balance('1300')]).toEqual(['0.0000', '0.0000'])
+      expect(await movements()).toHaveLength(4)
+      const open = (await call('delivery:openLines', { salesOrderId: SO1 })).lines as Envelope[]
+      expect(open.map((l) => l.remaining)).toEqual(['10.0000', '5.0000'])
+    })
+
+    it('an order with a shipped surat jalan cannot be invoiced directly', async () => {
+      const payload = {
+        customerId: C1,
+        currencyCode: 'IDR',
+        salesOrderId: SO1,
+        lines: [{ itemId: IT_A, qty: '1', unitPrice: '1' }],
+      }
+      const refusal = {
+        ok: false,
+        code: 'SALES_INVALID_INPUT',
+        message: 'sales_order_has_deliveries: invoice the order through its surat jalan',
+      }
+      const id = await createShipped()
+      let before = await snapshot()
+      expect(await call('sales:createInvoice', payload)).toEqual(refusal)
+      expect(await snapshot()).toEqual(before)
+      // Still refused once the surat jalan is invoiced.
+      const { invoiceId } = await must('delivery:invoice', { id })
+      before = await snapshot()
+      expect(await call('sales:createInvoice', payload)).toEqual(refusal)
+      expect(await snapshot()).toEqual(before)
+      // A void surat jalan no longer holds the order.
+      await must('sales:deleteInvoice', { invoiceId })
+      await must('delivery:void', { id })
+      expect((await call('sales:createInvoice', payload)).ok).toBe(true)
+    })
+
+    it('a draft surat jalan does not hold the order', async () => {
+      await create(orderPayload())
+      const res = await call('sales:createInvoice', {
+        customerId: C1,
+        currencyCode: 'IDR',
+        salesOrderId: SO1,
+        lines: [{ itemId: IT_A, qty: '1', unitPrice: '1' }],
+      })
+      expect(res.ok).toBe(true)
+    })
+
+    it('posting refuses items or quantities that differ from what was shipped', async () => {
+      const { id, invoiceId } = await invoiced()
+      const a = (qty: string) => ({ itemId: IT_A, qty, unitPrice: '20000', taxRate: '0' })
+      const b = (qty: string) => ({ itemId: IT_B, qty, unitPrice: '50000', taxRate: '0' })
+      const wrong: Array<[string, unknown[]]> = [
+        ['more', [a('5'), b('2.5')]],
+        ['less', [a('4'), b('2.4999')]],
+        ['a missing item', [a('4')]],
+        ['an extra item', [a('4'), b('2.5'), { itemId: FREE, qty: '1', unitPrice: '1' }]],
+        ['another item', [a('4'), { itemId: FREE, qty: '2.5', unitPrice: '1' }]],
+      ]
+      for (const [name, changed] of wrong) {
+        await must('sales:updateInvoice', { invoiceId, lines: changed })
+        const before = await snapshot()
+        expect(await call('sales:postInvoice', { invoiceId }), name).toEqual({
+          ok: false,
+          code: 'SALES_INVALID_INPUT',
+          message:
+            'invoice_lines_differ_from_delivery: items and quantities must match the surat jalan',
+        })
+        expect(await snapshot(), name).toEqual(before)
+        expect(await backend.sql('SELECT status, posted_at_utc FROM sales_invoices')).toEqual([
+          { status: 'draft', posted_at_utc: null },
+        ])
+      }
+      // Prices, split lines and added services may differ.
+      await must('sales:updateInvoice', {
+        invoiceId,
+        lines: [a('1.5'), b('2.5'), a('2.5'), { itemId: SVC, qty: '1', unitPrice: '50000' }],
+      })
+      await must('sales:postInvoice', { invoiceId })
+      expect([await balance('1310'), await balance('5100'), await balance('1200')]).toEqual([
+        '0.0000',
+        '9938.2716',
+        '255000.0000',
+      ])
+      expect(await count('stock_movements')).toBe(2)
+      expect(await deliveryLink(id)).toEqual([{ status: 'invoiced', invoice_id: invoiceId }])
     })
   })
 

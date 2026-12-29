@@ -29,14 +29,16 @@ use crate::inventory;
 use crate::jsfmt;
 use crate::masters;
 use crate::money;
+use crate::order_progress::{self, SALES};
 use crate::region;
 use crate::sequences;
 use crate::taxes;
 
 #[allow(unused_imports)]
 pub(crate) use invoicing::{
-    create_invoice, create_invoice_in_tx, get_invoice, post_invoice, post_invoice_in_tx,
-    read_invoice_row, record_payment, record_payment_in_tx, record_withholding, InvoiceRow,
+    create_delivery_invoice_in_tx, create_invoice, create_invoice_in_tx, get_invoice, post_invoice,
+    post_invoice_in_tx, read_invoice_row, record_payment, record_payment_in_tx, record_withholding,
+    InvoiceRow,
 };
 #[allow(unused_imports)]
 pub(crate) use invoicing::{
@@ -72,7 +74,7 @@ pub(crate) const INVOICE_SELECT: &str = "d.id, d.document_number, d.customer_id,
      p.name AS customer_name, d.sales_order_id, d.sales_quote_id, d.currency_code, \
      d.fx_rate_locked_at, d.fx_rate_locked, d.subtotal, d.tax_amount, d.total, d.status, \
      d.issued_at_utc, d.posted_at_utc, d.due_at_utc, d.voided_at_utc, d.deleted_at, \
-     d.created_at, d.updated_at, d.prices_include_tax";
+     d.created_at, d.updated_at, d.prices_include_tax, d.delivery_order_id";
 pub(crate) const INVOICE_FROM: &str =
     "sales_invoices d LEFT JOIN customers p ON p.id = d.customer_id";
 pub(crate) const INVOICE_LINE_COLUMNS: &str = "id, sales_invoice_id, item_id, qty, unit_price, \
@@ -419,6 +421,18 @@ fn quote_shape(row: &QuoteRow) -> Value {
 
 fn order_shape(row: &QuoteRow) -> Value {
     quote_shape(row)
+}
+
+/// `order_shape` plus `progress` while a confirmed order is part-way through
+/// its delivery notes; absent before the first and once it is invoiced.
+fn order_shape_with_progress(conn: &Connection, row: &QuoteRow) -> SalesResult<Value> {
+    let mut shape = order_shape(row);
+    if row.status == "confirmed" {
+        if let Some(progress) = order_progress::progress(conn, &SALES, &row.id)? {
+            shape["progress"] = json!(progress);
+        }
+    }
+    Ok(shape)
 }
 
 #[derive(Clone)]
@@ -902,11 +916,16 @@ fn update_draft_document(
     let currency_code = opt_str(payload, "currencyCode")
         .unwrap_or(&before.currency_code)
         .to_string();
-    let new_lines = doc_line_inputs(payload);
     let prices_include_tax = payload
         .get("pricesIncludeTax")
         .and_then(Value::as_bool)
         .unwrap_or(before.prices_include_tax == 1);
+    let new_lines = doc_line_inputs(payload).or_else(|| {
+        // The flag alone changes what the stored lines add up to.
+        let flipped = prices_include_tax != (before.prices_include_tax == 1);
+        doc_line_inputs(&json!({ "lines": before_lines }))
+            .filter(|lines| flipped && !lines.is_empty())
+    });
 
     let transaction = conn.unchecked_transaction()?;
     if customer_id != before.customer_id {
@@ -1173,7 +1192,7 @@ fn get_document(conn: &Connection, kind: &str, payload: &Value) -> SalesResult<V
     let shape = if kind == "quote" {
         quote_shape(&row)
     } else {
-        order_shape(&row)
+        order_shape_with_progress(conn, &row)?
     };
     let lines = if kind == "quote" {
         get_quote_lines(conn, id)?
@@ -1183,7 +1202,13 @@ fn get_document(conn: &Connection, kind: &str, payload: &Value) -> SalesResult<V
     Ok(if kind == "quote" {
         json!({ "quote": shape, "lines": lines })
     } else {
-        json!({ "order": shape, "lines": lines })
+        let stored = lines.as_array().map(Vec::as_slice).unwrap_or_default();
+        let open = order_progress::open_service_lines(conn, &SALES, id, stored)?;
+        let mut out = json!({ "order": shape, "lines": lines });
+        if let Some(open) = open {
+            out["openServiceLines"] = Value::Array(open);
+        }
+        out
     })
 }
 
@@ -1218,7 +1243,7 @@ fn list_documents(conn: &Connection, now: i64, kind: &str, payload: &Value) -> S
         let mut shape = if kind == "quote" {
             quote_shape(row)
         } else {
-            order_shape(row)
+            order_shape_with_progress(conn, row)?
         };
         shape["lines"] = if kind == "quote" {
             get_quote_lines(conn, &row.id)?
@@ -1512,7 +1537,13 @@ pub(crate) fn handle(
                     opt_str(payload, "id").unwrap_or("")
                 ),
             }),
-            Ok(found) => json!({ "ok": true, "order": found["order"], "lines": found["lines"] }),
+            Ok(found) => {
+                let mut out = json!({ "ok": true });
+                if let (Value::Object(map), Value::Object(found)) = (&mut out, found) {
+                    map.extend(found);
+                }
+                out
+            }
             Err(error) => failure_envelope(error),
         },
         "sales:listOrders" => match list_documents(conn, now, "order", payload) {

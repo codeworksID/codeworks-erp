@@ -13,7 +13,7 @@ use serde_json::{json, Value};
 
 use crate::audit::{self, Entry};
 use crate::dispatch::Core;
-use crate::jsfmt;
+use crate::{jsfmt, localtime};
 
 // ── Errors ──────────────────────────────────────────────────────────────
 
@@ -1672,16 +1672,15 @@ pub(crate) fn trace_lot(conn: &Connection, now: i64, lot_id: &str) -> Result<Val
     let lot_response = get_lot(conn, now, lot_id)?;
     let lot = lot_response.get("lot").cloned().unwrap_or(Value::Null);
     let mut stmt = conn.prepare(
-        "SELECT m.ts_utc, m.ref_type, m.ref_id, m.warehouse_id, w.code, m.qty_in, ml.qty \
+        "SELECT m.ts_utc, m.ref_type, m.ref_id, m.warehouse_id, w.code, m.qty_in, ml.qty, m.rowid \
          FROM stock_movement_lots ml \
          JOIN stock_movements m ON m.id = ml.movement_id \
          JOIN warehouses w ON w.id = m.warehouse_id \
-         WHERE ml.lot_id = ? \
-         ORDER BY m.ts_utc ASC, m.rowid ASC",
+         WHERE ml.lot_id = ?",
     )?;
     let rows = stmt
         .query_map(params![lot_id], |row| {
-            Ok((
+            let movement = (
                 row.get::<_, i64>(0)?,
                 row.get::<_, Option<String>>(1)?,
                 row.get::<_, Option<String>>(2)?,
@@ -1689,9 +1688,11 @@ pub(crate) fn trace_lot(conn: &Connection, now: i64, lot_id: &str) -> Result<Val
                 row.get::<_, String>(4)?,
                 row.get::<_, String>(5)?,
                 row.get::<_, String>(6)?,
-            ))
+            );
+            Ok((movement.0, row.get(7)?, movement))
         })?
         .collect::<Result<Vec<_>, _>>()?;
+    let rows = localtime::oldest_day_first(rows);
     let mut movements = Vec::with_capacity(rows.len());
     for (ts_utc, ref_type, ref_id, warehouse_id, warehouse_code, qty_in, lot_qty) in rows {
         let reference = resolve_trace_ref(conn, ref_type.as_deref(), ref_id.as_deref())?;

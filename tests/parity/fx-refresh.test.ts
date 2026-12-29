@@ -2,7 +2,7 @@
  * Parity — `fx:refresh` against the Frankfurter rate provider (design D10,
  * plan global-ready).
  *
- * Runs against the TypeScript backend (oracle) and the Rust port. The
+ * Runs against the Rust core. The
  * network is never reached: fx-kit.ts answers the provider URL through the
  * shell seam (TS `setFxHttpGet`, Rust bridge `setHost.httpResponses`).
  *
@@ -21,12 +21,10 @@
  *   - number formatting edge cases;
  *   - every failure mode with its exact message and nothing written.
  */
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { invokeOutcome, STAFF_WINDOW, signInBoth } from './fixtures'
-import { fakeRates, httpGets, resetFakeRates } from './fx-kit'
+import { fakeRates, httpGets } from './fx-kit'
 import { BACKENDS, T0 } from './harness'
-
-vi.mock('electron', async () => (await import('./electron-mock')).electronMock)
 
 const URL_IDR = 'https://api.frankfurter.dev/v1/latest?base=IDR'
 const DATE = '2027-01-14'
@@ -59,7 +57,6 @@ describe.each(BACKENDS)('fx refresh from Frankfurter ($name backend)', (backend)
   })
 
   afterEach(async () => {
-    await resetFakeRates(backend)
     await backend.stop()
   })
 

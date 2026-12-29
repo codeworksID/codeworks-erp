@@ -48,20 +48,22 @@ interface ClaimDialogProps {
 }
 
 export function ClaimDialog(props: ClaimDialogProps) {
+  const [saves, setSaves] = useState(0)
+  const onSaved = useCallback(() => setSaves((n) => n + 1), [])
   return (
     <Dialog open onOpenChange={(open) => !open && props.onClose()}>
-      <DialogContent className="max-w-3xl" data-testid="expense-claim-dialog">
+      <DialogContent formKey={saves} className="max-w-3xl" data-testid="expense-claim-dialog">
         {props.claimId === null ? (
-          <ClaimForm {...props} stored={null} />
+          <ClaimForm {...props} onSaved={onSaved} stored={null} />
         ) : (
-          <ExistingClaim {...props} claimId={props.claimId} />
+          <ExistingClaim {...props} onSaved={onSaved} claimId={props.claimId} />
         )}
       </DialogContent>
     </Dialog>
   )
 }
 
-function ExistingClaim(props: ClaimDialogProps & { claimId: string }) {
+function ExistingClaim(props: ClaimDialogProps & { claimId: string; onSaved: () => void }) {
   const t = useT()
   const { claimId } = props
   const { data, error } = useHrData(
@@ -85,7 +87,12 @@ function ClaimForm({
   employees,
   onClose,
   onChanged,
-}: ClaimDialogProps & { stored: ExpenseClaimDetail | null }) {
+  onSaved,
+}: ClaimDialogProps & {
+  stored: ExpenseClaimDetail | null
+  /** The form stays open; what was typed is stored now. */
+  onSaved: () => void
+}) {
   const t = useT()
   const f = useFormatters()
   const clock = useClock()
@@ -125,6 +132,7 @@ function ClaimForm({
     if (!res) return null
     setClaim(res.claim)
     setSavedContent(content)
+    onSaved()
     onChanged()
     return res.claim
   }
@@ -353,7 +361,7 @@ function ClaimSummary({ claim }: { claim: ExpenseClaimDetail }) {
     ...(isPosted
       ? ([
           [t('hr.expense.sum.advance'), claim.settledFromAdvance],
-          [t('hr.expense.sum.payable'), claim.payable],
+          ...(claim.status === 'approved' ? [[t('hr.expense.sum.payable'), claim.payable]] : []),
         ] as [string, string][])
       : []),
   ]

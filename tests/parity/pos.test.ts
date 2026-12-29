@@ -3,7 +3,7 @@
  * pos:listShifts, pos:openShift, pos:closeShift, pos:sell,
  * pos:listShiftSales.
  *
- * Runs against the TypeScript backend (oracle) and the Rust port.
+ * Runs against the Rust core.
  *
  * Covered:
  *   - findItems: exact barcode / SKU (NOCASE) scan first, then LIKE on
@@ -18,14 +18,14 @@
  *     customer created once, change, every refusal rolled back whole;
  *   - the period lock on sell and on close;
  *   - shifts are not owned: any signed-in user may close or read another
- *     cashier's shift (asserted as TypeScript answers);
+ *     cashier's shift (a known quirk, asserted as it is);
  *   - request validation and the IPC guard (sign-in; staff may use the till).
  *
  * Every instant is T0 (2027-01-15T08:00Z) or a few minutes later: the
  * same local day from UTC-8 to UTC+14, so document numbers (yearly) and
  * the period lock hold in every zone.
  */
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { ADMIN_WINDOW, invokeOutcome, STAFF_WINDOW, signInBoth } from './fixtures'
 import { BACKENDS, type Envelope, T0 } from './harness'
 import {
@@ -42,14 +42,6 @@ import {
   stockOf,
   unauthenticated,
 } from './projects-kit'
-
-vi.mock('electron', async () => {
-  const { electronMock } = await import('./electron-mock')
-  const { tmpdir: tmp } = await import('node:os')
-  const { join: j } = await import('node:path')
-  const dir = j(tmp(), 'erp-parity-ts-pos')
-  return { ...electronMock, app: { ...electronMock.app, getPath: () => dir } }
-})
 
 const POS_CHANNELS = [
   'pos:findItems',
@@ -615,6 +607,27 @@ describe.each(BACKENDS)('pos ($name backend)', (backend) => {
         ])
       })
 
+      it('names the walk-in customer in English outside Indonesia', async () => {
+        expect(
+          await call('region:apply', {
+            country: 'US',
+            baseCurrency: 'USD',
+            timezone: 'America/New_York',
+            fiscalYearStartMonth: 1,
+          })
+        ).toMatchObject({ ok: true })
+        await openShift()
+        const sold = await call('pos:sell', {
+          lines: [{ itemId: 'it-s', qty: '1', unitPrice: '20' }],
+          taxRate: '0',
+          cashTendered: '20',
+        })
+        expect(sold).toMatchObject({ ok: true })
+        expect(await backend.sql('SELECT code, name FROM customers')).toEqual([
+          { code: 'POS-UMUM', name: 'Walk-in customer' },
+        ])
+      })
+
       it('splits a non-cash part into 1110 Bank and reuses the walk-in customer', async () => {
         await openShift()
         await call('pos:sell', {
@@ -916,7 +929,7 @@ describe.each(BACKENDS)('pos ($name backend)', (backend) => {
           {
             refType: 'pos_shift',
             ts: T0 + 300,
-            memo: 'Cash short SHIFT-00001',
+            memo: 'Kas kurang SHIFT-00001',
             lines: [
               { code: '1100', debit: '0.0000', credit: '31000.0050' },
               { code: '5970', debit: '31000.0050', credit: '0.0000' },
@@ -959,7 +972,7 @@ describe.each(BACKENDS)('pos ($name backend)', (backend) => {
           {
             refType: 'pos_shift',
             ts: T0,
-            memo: 'Cash over SHIFT-00001',
+            memo: 'Kas lebih SHIFT-00001',
             lines: [
               { code: '1100', debit: '987654321098765.4320', credit: '0.0000' },
               { code: '5970', debit: '0.0000', credit: '987654321098765.4320' },
@@ -1177,13 +1190,14 @@ describe.each(BACKENDS)('pos ($name backend)', (backend) => {
       it('lists what is plugged in, for staff too, and writes nothing', async () => {
         const before = await snapshot()
         const res = await call('pos:scannerStatus', {}, STAFF_WINDOW)
-        // The devices differ per computer; both backends must read them alike.
-        const { scannerStatus } = await import('../../src/main/pos/scanner')
-        const ids = (list: unknown) =>
-          (list as Array<{ id: string; connection: string }>).map((d) => [d.id, d.connection])
-        const here = await scannerStatus()
-        expect(res).toMatchObject({ ok: true, supported: here.supported })
-        expect(ids(res.devices)).toEqual(ids(here.devices))
+        // The devices differ per computer; scanner.rs tests the reading itself.
+        expect(res).toMatchObject({ ok: true, supported: process.platform === 'win32' })
+        const devices = res.devices as Array<{ id: string; connection: string }>
+        expect(new Set(devices.map((d) => d.id)).size).toBe(devices.length)
+        for (const d of devices) {
+          expect(d.id).toMatch(/^[0-9A-F]{4}:[0-9A-F]{4}$/)
+          expect(['usb', 'bluetooth']).toContain(d.connection)
+        }
         expect(await snapshot()).toEqual(before)
       })
     })

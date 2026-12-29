@@ -9,7 +9,8 @@
 //! `ORDER BY` the TypeScript service uses, never a Rust sort.
 
 use chrono::{Datelike, Duration, NaiveDate};
-use rusqlite::{params, Connection, OptionalExtension, Transaction};
+use rusqlite::types::Value as SqlValue;
+use rusqlite::{params, params_from_iter, Connection, OptionalExtension, Transaction};
 use rust_decimal::{Decimal, RoundingStrategy};
 use serde_json::{json, Value};
 
@@ -219,6 +220,21 @@ pub(crate) struct JournalInput {
     pub ref_id: Option<String>,
     pub posted_by: Option<String>,
     pub lines: Vec<LineInput>,
+}
+
+/// The wording of a journal memo the core writes itself: Indonesian for a
+/// company in Indonesia, English for every other one. Stored memos keep the
+/// text they were posted with.
+pub(crate) fn memo_text(
+    conn: &Connection,
+    indonesian: &'static str,
+    english: &'static str,
+) -> &'static str {
+    if crate::region::effective(conn).country == "ID" {
+        indonesian
+    } else {
+        english
+    }
 }
 
 /// Which `ORDER BY` the caller's read uses (`rowid` for edits, `id` for reads).
@@ -670,13 +686,13 @@ fn newest_rate_row(
     conn: &Connection,
     base: &str,
     quote_currency: &str,
-    now: i64,
+    ts: i64,
 ) -> Result<Option<RateRow>, CoreError> {
     let row = conn
         .query_row(
             "SELECT rate, as_of_utc FROM fx_rates WHERE base_currency = ? AND quote_currency = ? AND as_of_utc <= ?
              ORDER BY as_of_utc DESC LIMIT 1",
-            params![base, quote_currency, now],
+            params![base, quote_currency, localtime::day_end(ts)],
             |row| {
                 Ok(RateRow {
                     rate: row.get(0)?,
@@ -747,14 +763,15 @@ pub(crate) fn locked_rate(
     )))
 }
 
-/// Base-currency value of one line side (TODO 8 consumes this).
+/// Base-currency value of one line side. `base` is the company's base
+/// currency: read it once per report, never once per line.
 pub(crate) fn line_to_base(
-    conn: &Connection,
+    base: &str,
     amount: &Decimal,
     currency: &str,
     fx_rate_locked: &str,
 ) -> Result<Decimal, CoreError> {
-    if currency == crate::region::base_currency(conn) {
+    if currency == base {
         return Ok(*amount);
     }
     let rate_text = if fx_rate_locked.is_empty() {
@@ -1412,34 +1429,30 @@ fn list_journal_entries(conn: &Connection, payload: &Value) -> Result<Value, Led
         .get("offset")
         .and_then(validate::json_integer)
         .unwrap_or(0);
-    let account_id = optional_str(payload, "accountId");
+    let mut source = "journal_entries WHERE deleted_at IS NULL".to_string();
+    let mut binds: Vec<SqlValue> = Vec::new();
+    if let Some(account_id) = optional_str(payload, "accountId") {
+        source.push_str(
+            " AND id IN (SELECT journal_entry_id FROM journal_entry_lines WHERE account_id = ?)",
+        );
+        binds.push(SqlValue::Text(account_id));
+    }
     let rows = (|| -> Result<Vec<JournalEntryRow>, CoreError> {
-        let mut entries = Vec::new();
-        if let Some(account_id) = account_id {
-            let sql = format!(
-                "SELECT {JOURNAL_ENTRY_COLUMNS} FROM journal_entries
-                 WHERE deleted_at IS NULL
-                   AND id IN (SELECT journal_entry_id FROM journal_entry_lines WHERE account_id = ?)
-                 ORDER BY ts_utc DESC LIMIT ? OFFSET ?"
-            );
-            let mut statement = conn.prepare(&sql)?;
-            let rows = statement.query_map(params![account_id, limit, offset], read_entry_row)?;
-            for row in rows {
-                entries.push(row?);
-            }
-        } else {
-            let sql = format!(
-                "SELECT {JOURNAL_ENTRY_COLUMNS} FROM journal_entries
-                 WHERE deleted_at IS NULL
-                 ORDER BY ts_utc DESC LIMIT ? OFFSET ?"
-            );
-            let mut statement = conn.prepare(&sql)?;
-            let rows = statement.query_map(params![limit, offset], read_entry_row)?;
-            for row in rows {
-                entries.push(row?);
-            }
-        }
-        Ok(entries)
+        let Some(window) = localtime::day_window(conn, &source, &binds, limit, offset)? else {
+            return Ok(Vec::new());
+        };
+        binds.push(SqlValue::Integer(window.from));
+        binds.push(SqlValue::Integer(window.to));
+        let mut statement = conn.prepare(&format!(
+            "SELECT {JOURNAL_ENTRY_COLUMNS}, rowid FROM {source} AND ts_utc >= ? AND ts_utc <= ?"
+        ))?;
+        let rows = statement
+            .query_map(params_from_iter(&binds), |row| {
+                let entry = read_entry_row(row)?;
+                Ok((entry.ts_utc, row.get(8)?, entry))
+            })?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        Ok(localtime::newest_day_first(rows, window.skip, limit))
     })()
     .map_err(LedgerError::Db)?;
     let mut encoded = Vec::new();
@@ -1477,22 +1490,18 @@ fn list_journal_entries_for_document(
     ref_ids.extend(payments);
     let placeholders = vec!["?"; ref_ids.len()].join(", ");
     let sql = format!(
-        "SELECT {JOURNAL_ENTRY_COLUMNS} FROM journal_entries
-         WHERE deleted_at IS NULL AND ref_id IN ({placeholders})
-         ORDER BY ts_utc ASC, created_at ASC"
+        "SELECT {JOURNAL_ENTRY_COLUMNS}, rowid FROM journal_entries
+         WHERE deleted_at IS NULL AND ref_id IN ({placeholders})"
     );
     let rows = (|| -> rusqlite::Result<Vec<JournalEntryRow>> {
         let mut statement = conn.prepare(&sql)?;
-        let mut entries = Vec::new();
-        let params: Vec<&dyn rusqlite::ToSql> = ref_ids
-            .iter()
-            .map(|id| id as &dyn rusqlite::ToSql)
-            .collect();
-        let rows = statement.query_map(params.as_slice(), read_entry_row)?;
-        for row in rows {
-            entries.push(row?);
-        }
-        Ok(entries)
+        let rows = statement
+            .query_map(params_from_iter(&ref_ids), |row| {
+                let entry = read_entry_row(row)?;
+                Ok((entry.ts_utc, row.get(8)?, entry))
+            })?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        Ok(localtime::oldest_day_first(rows))
     })()
     .map_err(db)?;
     let mut encoded = Vec::new();

@@ -5,7 +5,7 @@
  * into MAIN, and a posted freight bill (service item Ongkir, 80 000,
  * expensed to 5900).
  *
- * Covered, on both backends:
+ * Covered:
  *   - landedCosts:create / get / list: draft with charges and an allocation
  *     preview by quantity, value or weight (each line but the last gets its
  *     share rounded half-up to 4 dp, the last gets the remainder);
@@ -17,7 +17,7 @@
  *   - landedCosts:update / delete; every refusal, each writing nothing;
  *     payload validation.
  */
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { insertAccount, signInBoth } from './fixtures'
 import { BACKENDS, type Envelope, T0 } from './harness'
 import { closePeriod } from './purchasing-kit'
@@ -42,8 +42,6 @@ import {
   track,
   WH,
 } from './stock-kit'
-
-vi.mock('electron', async () => (await import('./electron-mock')).electronMock)
 
 const NANOID = expect.stringMatching(/^[A-Za-z0-9_-]{21}$/)
 

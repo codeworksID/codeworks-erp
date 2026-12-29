@@ -275,7 +275,7 @@ export function ItemDetailPage() {
         ],
       ],
       rows: rows.map((r) => [
-        f.dateTime(r.tsUtc),
+        f.date(r.tsUtc),
         r.documentNumber ?? '',
         movementTypeLabel(t, r.refType),
         whName(r.warehouseId),
@@ -619,7 +619,7 @@ export function ItemDetailPage() {
                         className="border-b last:border-0 hover:bg-muted/30"
                         data-testid={`stock-card-row-${r.movementId}`}
                       >
-                        <td className="whitespace-nowrap px-3 py-1.5">{f.dateTime(r.tsUtc)}</td>
+                        <td className="whitespace-nowrap px-3 py-1.5">{f.date(r.tsUtc)}</td>
                         <td className="px-3 py-1.5 font-mono text-xs">
                           {target && r.linkId && route ? (
                             <button

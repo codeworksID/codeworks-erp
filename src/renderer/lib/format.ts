@@ -277,6 +277,15 @@ export function dateInputToEpochSeconds(
 }
 
 /**
+ * Orders two epoch-second stamps by LOCAL calendar day only (< 0: `a` is
+ * earlier, 0: same day). The clock time of a document date means nothing,
+ * so lists sort by this and keep their order of entry within a day.
+ */
+export function compareDays(a: number, b: number): number {
+  return new Date(a * 1000).setHours(0, 0, 0, 0) - new Date(b * 1000).setHours(0, 0, 0, 0)
+}
+
+/**
  * Parse money typed by a user into a canonical decimal string
  * ("1500000.5"), or null when empty/invalid. Accepts:
  *   "1.500.000" · "1500000" · "1.500.000,50" · "1,500,000.50" · "Rp 1.500" · "-250" · "(250)"
@@ -287,10 +296,15 @@ export function dateInputToEpochSeconds(
  *   - a single separator is resolved with the locale hint:
  *       id: "," is decimal; "." is grouping only when followed by exactly 3 digits.
  *       en: "." is decimal; "," is grouping only when followed by exactly 3 digits.
+ *   - with `currency` given and that currency having no decimals (IDR, JPY),
+ *     "15.000" is fifteen thousand in every locale: a dot before exactly 3
+ *     digits is a thousands mark, not a fraction nobody types. The decimal
+ *     comma of id / de still works ("234,567" → 234.567).
  */
 export function parseMoneyInput(
   raw: string | null | undefined,
-  locale: string = 'id'
+  locale: string = 'id',
+  currency?: string | undefined
 ): string | null {
   if (raw === null || raw === undefined) return null
   let s = String(raw).trim()
@@ -329,8 +343,10 @@ export function parseMoneyInput(
     const after = s.length - idx - 1
     const head = s.slice(0, idx)
     const decimalSep = separators(locale).decimal
+    const dotIsThousands = sep === '.' && currency !== undefined && currencyDecimals(currency) === 0
     const isGrouping =
-      count > 1 || (sep !== decimalSep && after === 3 && head !== '' && !/^0+$/.test(head))
+      count > 1 ||
+      ((sep !== decimalSep || dotIsThousands) && after === 3 && head !== '' && !/^0+$/.test(head))
     if (isGrouping) intPart = s.split(sep).join('')
     else split(idx, sep === '.' ? ',' : '.')
   }
@@ -353,7 +369,7 @@ export interface BoundFormatters {
   qty: (value: NumberLike) => string
   date: (value: DateLike) => string
   dateTime: (value: DateLike) => string
-  parseMoney: (raw: string | null | undefined) => string | null
+  parseMoney: (raw: string | null | undefined, currency?: string | undefined) => string | null
 }
 
 /** `createFormatters` result: the exact tag bound, not just the app locale. */
@@ -370,7 +386,7 @@ export function createFormatters<L extends string>(locale: L): LocaleFormatters<
     qty: (v) => formatQty(v, locale),
     date: (v) => formatDate(v, locale),
     dateTime: (v) => formatDateTime(v, locale),
-    parseMoney: (raw) => parseMoneyInput(raw, locale),
+    parseMoney: (raw, currency) => parseMoneyInput(raw, locale, currency),
   }
 }
 

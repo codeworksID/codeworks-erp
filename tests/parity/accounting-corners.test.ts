@@ -2,7 +2,7 @@
  * Parity — accounting:* edge cases (see accounting.test.ts for the main
  * behaviour).
  *
- * Runs against the TypeScript backend (oracle) and the Rust port.
+ * Runs against the Rust core.
  *
  * Covered:
  *   - request validation for every channel (IPC_VALIDATION_FAILED, nothing
@@ -18,7 +18,7 @@
  *     staff cannot read the closed period;
  *   - guard order (admin role, auth before validation).
  */
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import {
   ADMIN_WINDOW,
   DAY,
@@ -34,8 +34,6 @@ import {
   signInBoth,
 } from './fixtures'
 import { BACKENDS, type Backend, T0 } from './harness'
-
-vi.mock('electron', async () => (await import('./electron-mock')).electronMock)
 
 const UNKNOWN_WINDOW = 3
 
@@ -428,14 +426,14 @@ describe.each(BACKENDS)('accounting corners ($name backend)', (backend) => {
       )
     })
 
-    it('a rate dated exactly at the entry time is used', async () => {
+    it('a rate counts for its whole day, not for the day before', async () => {
       await addRate(backend, 'r1', 'USD', 'IDR', '15000', T0 - DAY)
       await addRate(backend, 'r2', 'USD', 'IDR', '15900', T0)
       expect((await postOk({ tsUtc: T0, memo: 'x', lines: usd() })).lines[0]?.fxRateLocked).toBe(
         '15900'
       )
       expect(
-        (await postOk({ tsUtc: T0 - 1, memo: 'x', lines: usd() })).lines[0]?.fxRateLocked
+        (await postOk({ tsUtc: T0 - DAY, memo: 'x', lines: usd() })).lines[0]?.fxRateLocked
       ).toBe('15000')
     })
 
@@ -1050,7 +1048,7 @@ describe.each(BACKENDS)('accounting corners ($name backend)', (backend) => {
       expect(await call('getARAgings', { asOf: T0 })).toMatchObject({ aging: { total: '10.0000' } })
     })
 
-    it('an entry dated exactly at asOf counts; overpaid and orphan documents are skipped', async () => {
+    it('an entry of the asOf day counts; overpaid and orphan documents are skipped', async () => {
       await insertAccount(backend, {
         id: 'acc-ar',
         code: '1200',
@@ -1114,7 +1112,7 @@ describe.each(BACKENDS)('accounting corners ($name backend)', (backend) => {
           total: '40.0000',
         },
       })
-      expect(await call('getARAgings', { asOf: T0 - 1 })).toMatchObject({
+      expect(await call('getARAgings', { asOf: T0 - DAY })).toMatchObject({
         aging: { total: '0.0000' },
       })
     })

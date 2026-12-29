@@ -8,10 +8,10 @@
  */
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
-import type { ErpApi } from '../src/preload'
 import { LotsDialog, type LotsEntry } from '../src/renderer/components/documents/LotsDialog'
 import { ToastRoot } from '../src/renderer/components/ui/toast'
 import { LocaleProvider } from '../src/renderer/i18n/LocaleProvider'
+import type { ErpApi } from '../src/shared/erp-api'
 
 const ITEM = 'item-batch'
 const SERIAL_ITEM = 'item-serial'

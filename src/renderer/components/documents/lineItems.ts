@@ -6,10 +6,13 @@
  * array between forms and edits leaked into the next new document.
  * `createEmptyLine()` always builds a fresh object with a unique key.
  *
- * Money is decimal.js only; previews are display values — main recomputes
- * the authoritative totals on save.
+ * Money is decimal.js only. The core recomputes the totals on save; the
+ * preview here follows the same steps, so both show the same amounts.
  */
+
+import { baseCurrency } from '@renderer/state/Region'
 import type { InventoryItem } from '@shared/ipc'
+import { currencyDecimals } from '@shared/reference'
 import Decimal from 'decimal.js'
 import { type DocumentSide, standardTaxRate } from './constants'
 
@@ -29,6 +32,8 @@ export interface LineDraft {
    * side default applies); `''` = explicit no code.
    */
   taxCodeId?: string | undefined
+  /** The stored line this one continues; receipts and delivery notes point at it. */
+  lineId?: string | undefined
 }
 
 /** Per-line validation errors (translated messages). */
@@ -135,24 +140,94 @@ export interface LineAmounts {
   total: string
 }
 
-/** Display amounts for one line (qty × price, + tax). */
-export function lineAmounts(l: Pick<LineDraft, 'qty' | 'unitPrice' | 'taxRate'>): LineAmounts {
-  const sub = dec(l.qty).times(dec(l.unitPrice))
-  const tax = sub.times(dec(l.taxRate)).dividedBy(100)
-  return { subtotal: sub.toFixed(4), tax: tax.toFixed(4), total: sub.plus(tax).toFixed(4) }
+/** How a company rounds tax in its own currency (setting `tax.rounding`). */
+export type TaxRounding = 'down' | 'half_up'
+
+export interface AmountOptions {
+  /** Document currency; decides how many decimals the tax has. */
+  currency?: string | undefined
+  baseCurrency?: string | undefined
+  rounding?: TaxRounding | undefined
+  /** The unit prices already contain the tax. */
+  pricesIncludeTax?: boolean | undefined
 }
 
-/** Display totals of the non-blank lines. */
-export function linesTotals(lines: readonly LineDraft[]): LineAmounts {
-  let sub = new Decimal(0)
-  let tax = new Decimal(0)
-  for (const l of lines) {
-    if (isBlankLine(l)) continue
-    const a = lineAmounts(l)
-    sub = sub.plus(a.subtotal)
-    tax = tax.plus(a.tax)
+export interface DocumentAmounts extends LineAmounts {
+  /** Amounts of each non-blank line by its key; they add up to the totals. */
+  byKey: Readonly<Record<string, LineAmounts>>
+}
+
+/** 20 significant digits half-up, like every sum and product in the core. */
+const D20 = Decimal.clone({ precision: 20, rounding: Decimal.ROUND_HALF_UP })
+/** The core divides with 28 digits before it rounds the product to 20. */
+const D28 = Decimal.clone({ precision: 28, rounding: Decimal.ROUND_HALF_UP })
+
+/**
+ * What the core will save for these lines. Mirrors
+ * `compute_document_totals_with` in `crates/erp-core/src/commerce.rs`: tax is
+ * rounded once per tax code and rate, each line gets its rounded share and
+ * the last line of the group takes what is left. Keep both in step.
+ */
+export function documentAmounts(
+  lines: readonly LineDraft[],
+  opts: AmountOptions = {}
+): DocumentAmounts {
+  const base = opts.baseCurrency ?? baseCurrency()
+  const currency = opts.currency ?? base
+  const inclusive = opts.pricesIncludeTax === true
+  const mode =
+    (opts.rounding ?? 'down') === 'down' && currency === base
+      ? Decimal.ROUND_DOWN
+      : Decimal.ROUND_HALF_UP
+  const roundTax = (gross: Decimal, factor: Decimal) =>
+    new D20(D20.mul(gross, factor)).toDecimalPlaces(currencyDecimals(currency), mode)
+
+  const rows = lines
+    .filter((l) => !isBlankLine(l))
+    .map((l) => {
+      const gross = D20.mul(dec(l.qty), dec(l.unitPrice))
+      return { line: l, rate: dec(l.taxRate), gross, subtotal: gross, tax: new D20(0) }
+    })
+  const groups = new Map<string, typeof rows>()
+  for (const row of rows) {
+    const key = `${row.line.taxCodeId ?? ''}\u0000${row.rate.toString()}`
+    groups.set(key, [...(groups.get(key) ?? []), row])
   }
-  return { subtotal: sub.toFixed(4), tax: tax.toFixed(4), total: sub.plus(tax).toFixed(4) }
+
+  let tax = new D20(0)
+  for (const group of groups.values()) {
+    const rate = group[0]?.rate
+    if (!rate || rate.isZero()) continue
+    const factor = D28.div(rate, inclusive ? rate.plus(100) : 100)
+    const groupTax = roundTax(
+      group.reduce((sum, row) => D20.add(sum, row.gross), new D20(0)),
+      factor
+    )
+    let left = groupTax
+    group.forEach((row, i) => {
+      row.tax = i === group.length - 1 ? left : roundTax(row.gross, factor)
+      left = left.minus(row.tax)
+      if (inclusive) row.subtotal = row.gross.minus(row.tax)
+    })
+    tax = tax.plus(groupTax)
+  }
+
+  const text = (sub: Decimal, t: Decimal): LineAmounts => ({
+    subtotal: sub.toFixed(4, Decimal.ROUND_HALF_UP),
+    tax: t.toFixed(4, Decimal.ROUND_HALF_UP),
+    total: D20.add(sub, t).toFixed(4, Decimal.ROUND_HALF_UP),
+  })
+  const subtotal = rows.reduce((sum, row) => D20.add(sum, row.subtotal), new D20(0))
+  return {
+    ...text(subtotal, tax),
+    byKey: Object.fromEntries(rows.map((row) => [row.line.key, text(row.subtotal, row.tax)])),
+  }
+}
+
+/** Totals of the non-blank lines. */
+export function linesTotals(lines: readonly LineDraft[], opts: AmountOptions = {}): LineAmounts {
+  const { subtotal, tax, total } = documentAmounts(lines, opts)
+  return { subtotal, tax, total }
 }
 
 /** Translatable messages for `validateLines`. */
@@ -190,6 +265,7 @@ export function validateLines(
 
 /** Server line shapes we know how to turn back into drafts. */
 export interface ServerLineLike {
+  id?: string | undefined
   itemId?: string | null | undefined
   description?: string | null | undefined
   qty: string
@@ -213,11 +289,19 @@ export function linesFromServer(
     unitPrice: normalizeDecimal(l.unitPrice ?? l.unitCost ?? ''),
     taxRate: normalizeDecimal(l.taxRate ?? '') || '0',
     taxCodeId: l.taxCodeId ?? '',
+    ...(l.id ? { lineId: l.id } : {}),
   }))
 }
 
-/** Contract payload for quote / SO / PO lines (description required, item optional). */
-export function toDocumentLinePayload(lines: readonly LineDraft[]): Array<{
+/**
+ * Contract payload for quote / SO / PO lines (description required, item
+ * optional). `keepIds` when saving over the document the lines came from.
+ */
+export function toDocumentLinePayload(
+  lines: readonly LineDraft[],
+  opts: { keepIds?: boolean } = {}
+): Array<{
+  id?: string
   itemId?: string
   description: string
   qty: string
@@ -228,6 +312,7 @@ export function toDocumentLinePayload(lines: readonly LineDraft[]): Array<{
   return lines
     .filter((l) => !isBlankLine(l))
     .map((l) => ({
+      ...(opts.keepIds && l.lineId ? { id: l.lineId } : {}),
       ...(l.itemId ? { itemId: l.itemId } : {}),
       description: l.description.trim() || l.itemId,
       qty: l.qty.trim() || '0',

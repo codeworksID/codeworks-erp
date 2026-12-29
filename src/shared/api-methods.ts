@@ -1,17 +1,16 @@
 /**
- * The `window.api` surface of the Electron preload, as data.
+ * The `window.api` surface, as data: one row per method (except `call`).
  *
- * One row per method of the `api` object in `src/preload/index.ts`
- * (except `call`), in the same order. `channel` is the IPC channel the
- * preload sends and `arg` says how the method treats its argument:
- * `'default'` declares `request = {}`, `'none'` takes no parameter and
- * sends `{}`, and `'required'` forwards the caller's argument.
+ * `channel` is the channel the method sends and `arg` says how it treats
+ * its argument: `'default'` declares `request = {}`, `'none'` takes no
+ * parameter and sends `{}`, and `'required'` forwards the caller's
+ * argument. `ErpApi` (`./erp-api`) derives the types from these rows.
  *
- * Dependency-free: the Tauri renderer bridge imports this at runtime.
+ * No runtime imports: the renderer bridge loads this at start-up.
  */
-export const API_METHODS: ReadonlyArray<
-  readonly [method: string, channel: string, arg: 'required' | 'default' | 'none']
-> = [
+import type { IpcChannelName } from './ipc'
+
+export const API_METHODS = [
   ['login', 'auth:login', 'required'],
   ['validateSession', 'auth:validateSession', 'required'],
   ['logout', 'auth:logout', 'required'],
@@ -20,6 +19,9 @@ export const API_METHODS: ReadonlyArray<
   ['createInitialAdmin', 'auth:createInitialAdmin', 'required'],
   ['getAuthMode', 'auth:getMode', 'default'],
   ['autoLogin', 'auth:autoLogin', 'default'],
+  ['getRecoveryStatus', 'auth:getRecoveryStatus', 'default'],
+  ['createRecoveryCode', 'auth:createRecoveryCode', 'required'],
+  ['resetWithRecoveryCode', 'auth:resetWithRecoveryCode', 'required'],
   ['getOnboardingStatus', 'onboarding:getStatus', 'default'],
   ['listInventoryItems', 'inventory:listItems', 'required'],
   ['createInventoryItem', 'inventory:createItem', 'required'],
@@ -187,4 +189,6 @@ export const API_METHODS: ReadonlyArray<
   ['openAttachment', 'attachments:open', 'required'],
   ['deleteAttachment', 'attachments:delete', 'required'],
   ['listNotifications', 'notifications:list', 'default'],
-]
+] as const satisfies ReadonlyArray<
+  readonly [method: string, channel: IpcChannelName, arg: 'required' | 'default' | 'none']
+>

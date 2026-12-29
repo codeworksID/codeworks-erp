@@ -2,7 +2,7 @@
  * Parity — cash & bank accounts (cashAccounts:*) and bank reconciliation
  * (bank:*).
  *
- * Runs against the TypeScript backend (oracle) and the Rust port.
+ * Runs against the Rust core.
  *
  * Covered:
  *   - cashAccounts:list registers 1100 Kas / 1110 Bank on read, the ledger
@@ -23,7 +23,7 @@
  * Statement dates sit at 12:00 UTC so the period-lock cases hold in every
  * zone from UTC-8 to UTC+14.
  */
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import {
   ADMIN_WINDOW,
   DAY,
@@ -34,11 +34,11 @@ import {
 } from './fixtures'
 import { BACKENDS, type Envelope, T0 } from './harness'
 
-vi.mock('electron', async () => (await import('./electron-mock')).electronMock)
-
 const NANOID = /^[A-Za-z0-9_-]{21}$/
 /** 2027-01-05T12:00:00Z. */
 const D = T0 - 10 * DAY + 4 * 3600
+/** Last second of the local day of T0: what "today" means for a balance. */
+const TODAY_END = Math.floor(new Date(T0 * 1000).setHours(24, 0, 0, 0) / 1000) - 1
 const GUEST_WINDOW = 3
 const REV = 'acc-rev'
 const EXP = 'acc-exp'
@@ -248,6 +248,7 @@ describe.each(BACKENDS)('bank ($name backend)', (backend) => {
       expect(bank).toMatch(NANOID)
       expect(res).toEqual({
         ok: true,
+        asOf: TODAY_END,
         accounts: [cash(kas, '1100', 'Kas', 'cash'), cash(bank, '1110', 'Bank', 'bank')],
       })
       expect(
@@ -317,6 +318,7 @@ describe.each(BACKENDS)('bank ($name backend)', (backend) => {
       const res = await call('cashAccounts:list', {})
       expect(res).toEqual({
         ok: true,
+        asOf: TODAY_END,
         accounts: [
           cash(kas, '1100', 'Kas', 'cash', { balance: '-2500.5000' }),
           cash(bank, '1110', 'Bank', 'bank', { balance: '1244.4444' }),
@@ -332,13 +334,19 @@ describe.each(BACKENDS)('bank ($name backend)', (backend) => {
         true
       )
       const active = [cash(kas, '1100', 'Kas', 'cash'), cash(bank, '1110', 'Bank', 'bank')]
-      expect(await call('cashAccounts:list', {})).toEqual({ ok: true, accounts: active })
+      expect(await call('cashAccounts:list', {})).toEqual({
+        ok: true,
+        asOf: TODAY_END,
+        accounts: active,
+      })
       expect(await call('cashAccounts:list', { includeInactive: false })).toEqual({
         ok: true,
+        asOf: TODAY_END,
         accounts: active,
       })
       expect(await call('cashAccounts:list', { includeInactive: true })).toEqual({
         ok: true,
+        asOf: TODAY_END,
         accounts: [
           cash(kas, '1100', 'Kas', 'cash'),
           cash(petty, '1101', 'Kas Kecil', 'cash', { isActive: false }),
@@ -836,7 +844,7 @@ describe.each(BACKENDS)('bank ($name backend)', (backend) => {
           { date: D, description: 'B', reference: ' R1', amount: '-5.0000' },
           { date: D, description: 'B', reference: 'R2', amount: '-5' },
           { date: D, description: 'B', reference: 'R2', amount: '-5' },
-          { date: D + 1, description: 'A', amount: '100' },
+          { date: D + DAY, description: 'A', amount: '100' },
           { date: D, description: 'a', amount: '100' },
         ],
       })
@@ -1232,7 +1240,7 @@ describe.each(BACKENDS)('bank ($name backend)', (backend) => {
       const { bank } = await setup()
       const W = 5 * DAY
       await entry('b1', D + W, bank, '100') // exactly at the window edge
-      await entry('b2', D + W + 1, bank, '200') // one second outside
+      await entry('b2', D + W + DAY, bank, '200') // one day outside
       await entry('b3a', D - DAY, bank, '300') // tie …
       await entry('b3b', D + DAY, bank, '300') // … equally close
       await entry('b4a', D + 2 * DAY, bank, '400')
@@ -1852,11 +1860,11 @@ describe.each(BACKENDS)('bank ($name backend)', (backend) => {
           expectedStatementBalance: '993512.5000',
         },
       })
-      expect(await call('bank:summary', { accountId: bank, asOf: D - 1 })).toEqual({
+      expect(await call('bank:summary', { accountId: bank, asOf: D - DAY })).toEqual({
         ok: true,
         summary: {
           accountId: bank,
-          asOf: D - 1,
+          asOf: D - DAY,
           bookBalance: '750000.0000',
           unmatchedBook: { count: 1, total: '-250000.0000' },
           unmatchedStatement: { count: 1, total: '-6500.0000' },

@@ -271,7 +271,9 @@ pub(crate) fn bill_settlement(
     })
 }
 
-/// AP base of a posted bill: stock-movement value (4 dp) + PPN in base.
+/// What a posted bill added to payables (2100), in base currency: read from
+/// its own journal, so goods, services, tax and rounding are all in it. Files
+/// from before bills posted a journal fall back to stock value + tax.
 pub(crate) fn bill_ap_base(
     conn: &Connection,
     bill_id: &str,
@@ -279,8 +281,11 @@ pub(crate) fn bill_ap_base(
     tax_amount: &str,
     fx_rate_locked: &str,
 ) -> Result<Decimal, CoreError> {
+    if let Some(posted) = bill_ap_posted(conn, bill_id)? {
+        return Ok(posted);
+    }
     let rate = parse_decimal(fx_rate_locked)?;
-    let mut statement = conn.prepare(
+    let mut statement = conn.prepare_cached(
         "SELECT qty_in, unit_cost FROM stock_movements
          WHERE ref_type = 'vendor_bill' AND ref_id = ?",
     )?;
@@ -300,6 +305,26 @@ pub(crate) fn bill_ap_base(
     }
     let rounded = to_money(&inventory);
     add(rounded, to_base(&parse_decimal(tax_amount)?, &rate)?)
+}
+
+fn bill_ap_posted(conn: &Connection, bill_id: &str) -> Result<Option<Decimal>, CoreError> {
+    // CROSS JOIN keeps this order: SQLite would start at the account and read
+    // every payables line of the company for each bill.
+    let mut statement = conn.prepare_cached(
+        "SELECT l.credit FROM journal_entries e
+           CROSS JOIN journal_entry_lines l ON l.journal_entry_id = e.id
+           CROSS JOIN chart_of_accounts a ON a.id = l.account_id
+          WHERE e.ref_type = 'vendor_bill' AND e.ref_id = ? AND e.deleted_at IS NULL
+            AND a.code = '2100'",
+    )?;
+    let credits = statement
+        .query_map([bill_id], |row| row.get::<_, String>(0))?
+        .collect::<Result<Vec<_>, _>>()?;
+    let mut posted = Decimal::ZERO;
+    for credit in credits {
+        posted = add(posted, parse_decimal(&credit)?)?;
+    }
+    Ok((!posted.is_zero()).then_some(posted))
 }
 
 /// The signed base sum of a customer's statement events (no date range).
@@ -582,6 +607,27 @@ fn supplier_last_activity(conn: &Connection, supplier_id: &str) -> Result<Option
         params![supplier_id, supplier_id, supplier_id, supplier_id],
         |row| row.get(0),
     )?)
+}
+
+/// Open documents or money on account: deleting the party would hide them.
+pub(crate) fn has_balance(
+    conn: &Connection,
+    customer: bool,
+    id: &str,
+    now: i64,
+) -> Result<bool, CoreError> {
+    let (outstanding, open) = if customer {
+        (
+            customer_outstanding(conn, id)?,
+            customer_open(conn, id, now)?.1,
+        )
+    } else {
+        (
+            supplier_outstanding(conn, id)?,
+            supplier_open(conn, id, now)?.1,
+        )
+    };
+    Ok(open > 0 || !outstanding.is_zero())
 }
 
 fn customer_summary_value(

@@ -1,12 +1,10 @@
 /**
- * Parity harness — one scenario, two backends.
+ * Core test harness.
  *
- * `tsBackend` drives today's TypeScript main process in-process (the real
- * `registerIpcHandlers()` behind a mocked `ipcMain`, real `:memory:` DB).
- * `rustBackend` drives the Rust port through the `erp-bridge` binary
- * (newline-delimited JSON on stdin/stdout). Every parity test runs the
- * same assertions against both, so the TypeScript app is the oracle and
- * the Rust port has to give the same answers.
+ * `rustBackend` drives the Rust core through the `erp-bridge` binary
+ * (newline-delimited JSON on stdin/stdout), channel by channel, exactly as
+ * the app does. The expected answers in these tests were first proven
+ * against the TypeScript backend this core replaced.
  *
  * Bridge protocol (one JSON object per line):
  *   request  { id, op, ...fields }
@@ -19,16 +17,13 @@
  */
 import { type ChildProcessWithoutNullStreams, spawn } from 'node:child_process'
 import { existsSync } from 'node:fs'
-import { tmpdir } from 'node:os'
-import { join, resolve } from 'node:path'
+import { resolve } from 'node:path'
 import { createInterface } from 'node:readline'
-import { vi } from 'vitest'
-import { handlers } from './electron-mock'
 
 export type Envelope = Record<string, unknown>
 
 export interface Sender {
-  /** Window identity. Electron: webContents id. Tauri: one id per window. */
+  /** Window identity: one id per window. */
   readonly id: number
   /** false = the call comes from a page that is not the app's own. */
   readonly trusted?: boolean
@@ -39,11 +34,10 @@ export interface Sender {
 export interface StartOptions {
   /** Database file. Default `:memory:`. */
   readonly dbPath?: string
-  /** Password pepper for this start (rust backend only). Default `PARITY_PEPPER`. */
+  /** Password pepper for this start . Default `PARITY_PEPPER`. */
   readonly pepper?: string
   /**
-   * App data folder (rust backend only; the TypeScript side reads it from
-   * the electron mock). When set, the bridge runs the start-up restore and
+   * App data folder. When set, the bridge runs the start-up restore and
    * pre-migration copy and keeps backups in `<dataDir>/backups`.
    */
   readonly dataDir?: string
@@ -56,7 +50,7 @@ export interface SeedUser {
 }
 
 export interface Backend {
-  readonly name: 'ts' | 'rust'
+  readonly name: 'rust'
   /** Fresh process state: DB open + migrated + currencies seeded, no sessions. */
   start(options?: StartOptions): Promise<void>
   stop(): Promise<void>
@@ -74,90 +68,11 @@ export interface Backend {
 }
 
 export const MIGRATIONS_DIR = resolve('./drizzle')
-export const APP_URL = 'app://erp/index.html'
 export const FAST_ARGON = { memoryCost: 1024, timeCost: 2, parallelism: 1 } as const
 export const PARITY_PEPPER = 'parity-test-pepper'
-/** The TypeScript backend's app data folder (`app.getPath('userData')` in electron-mock). */
-export const TS_USER_DATA = join(tmpdir(), 'erp-parity-ts')
-
 function toSender(sender: number | Sender | undefined): Required<Sender> {
   const s = typeof sender === 'number' ? { id: sender } : (sender ?? { id: 1 })
   return { id: s.id, trusted: s.trusted ?? true, subframe: s.subframe ?? false }
-}
-
-// ── TypeScript backend ────────────────────────────────────────────────────
-
-async function tsModules() {
-  const ipc = await import('../../src/main/ipc/index')
-  const db = await import('../../src/main/db/connection')
-  const seed = await import('../../src/main/db/seed')
-  const auth = await import('../../src/main/auth/service')
-  const registry = await import('../../src/main/auth/session-registry')
-  return { ipc, db, seed, auth, registry }
-}
-
-export const tsBackend: Backend = {
-  name: 'ts',
-  async start(options = {}) {
-    const m = await tsModules()
-    handlers.clear()
-    m.db.closeDb()
-    m.db.initDb(options.dbPath ?? ':memory:')
-    m.db.applyMigrations(m.db.getDb(), MIGRATIONS_DIR)
-    m.seed.seedCurrencies(m.db.getDb())
-    m.registry._resetSessionRegistryForTests()
-    m.ipc.registerIpcHandlers({ isTrustedSenderUrl: (url) => url === APP_URL })
-  },
-  async stop() {
-    vi.useRealTimers()
-    const m = await tsModules()
-    m.registry._resetSessionRegistryForTests()
-    m.db.closeDb()
-  },
-  async invoke(channel, payload, sender) {
-    const s = toSender(sender)
-    const fn = handlers.get(channel)
-    if (!fn) throw new Error(`ts backend: no handler for ${channel}`)
-    const event = {
-      sender: { id: s.id, once: () => {} },
-      senderFrame: {
-        url: s.trusted ? APP_URL : 'https://evil.example/',
-        parent: s.subframe ? { url: APP_URL } : null,
-      },
-    }
-    return (await fn(event, payload)) as Envelope
-  },
-  async sql<T>(query: string, params: readonly unknown[] = []) {
-    const m = await tsModules()
-    return m.db
-      .getDb()
-      .prepare(query)
-      .all(...params) as T[]
-  },
-  async exec(query, params = []) {
-    const m = await tsModules()
-    m.db
-      .getDb()
-      .prepare(query)
-      .run(...params)
-  },
-  async setNow(sec) {
-    if (sec === null) {
-      vi.useRealTimers()
-      return
-    }
-    vi.useFakeTimers({ toFake: ['Date'] })
-    vi.setSystemTime(sec * 1000)
-  },
-  async seedUser(user) {
-    const m = await tsModules()
-    const created = await m.auth.createUser(user, { ...m.auth.ARGON2_PRODUCTION, ...FAST_ARGON })
-    return { id: created.id }
-  },
-  async resetSessions() {
-    const m = await tsModules()
-    m.registry._resetSessionRegistryForTests()
-  },
 }
 
 // ── Rust backend ──────────────────────────────────────────────────────────
@@ -291,7 +206,7 @@ export async function bridgeRequest(
   return live().request(op, fields)
 }
 
-export const BACKENDS: readonly Backend[] = [tsBackend, rustBackend]
+export const BACKENDS: readonly Backend[] = [rustBackend]
 
 // ── Shared scenario helpers ───────────────────────────────────────────────
 

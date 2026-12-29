@@ -3,11 +3,9 @@
  * month, so that every payroll run deducts its own share and later requests
  * are no longer held up.
  */
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { BACKENDS, type Envelope, T0 } from './harness'
 import { auditActions, EMP_A, linkUsers, ok, STAFF_WINDOW, seedHr, signInAll } from './hr-kit'
-
-vi.mock('electron', async () => (await import('./electron-mock')).electronMock)
 
 describe.each(BACKENDS)('long unpaid leave ($name backend)', (backend) => {
   beforeEach(async () => {

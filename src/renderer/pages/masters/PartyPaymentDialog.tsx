@@ -71,11 +71,10 @@ function dec(v: string): Decimal {
   }
 }
 
-/** Epoch seconds for the chosen date: "now" when it is today, else local noon. */
+/** Epoch seconds for the chosen date: "now" when it is today, else its first moment. */
 export function paymentDateToEpoch(dateInput: string, now: Date = new Date()): number | null {
   if (dateInput === toDateInputValue(now)) return Math.floor(now.getTime() / 1000)
-  const start = dateInputToEpochSeconds(dateInput)
-  return start === null ? null : start + 12 * 3600
+  return dateInputToEpochSeconds(dateInput)
 }
 
 export function PartyPaymentDialog({
@@ -405,6 +404,8 @@ export function PartyPaymentDialog({
                         <td className="px-3 py-1">
                           <MoneyInput
                             value={alloc[d.id] ?? '0'}
+                            currency={d.currencyCode}
+                            hideCurrency
                             onChange={(v) => onRowChange(d.id, v)}
                             aria-label={t('masters.pay.allocationFor', {
                               number: d.documentNumber ?? '',

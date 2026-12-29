@@ -25,7 +25,7 @@ import {
 } from '@renderer/components/ui/select'
 import { accountName } from '@renderer/i18n/active'
 import { useT } from '@renderer/i18n/LocaleProvider'
-import { useFormatters } from '@renderer/lib/format'
+import { dateInputToEpochSeconds, useFormatters } from '@renderer/lib/format'
 import { todayInput, toEpoch, useAct } from '@renderer/pages/commerce/kit'
 import { Field } from '@renderer/pages/shared/Field'
 import type { Customer } from '@shared/ipc'
@@ -56,8 +56,8 @@ export function CommissionTab(props: { customers: readonly Customer[] }) {
       act(window.api.call('commission:listSalespeople', {})),
       act(
         window.api.call('commission:report', {
-          from: toEpoch(from) - 12 * 3600,
-          to: toEpoch(to) + 12 * 3600 - 1,
+          from: dateInputToEpochSeconds(from) ?? 0,
+          to: dateInputToEpochSeconds(to, { endOfDay: true }) ?? 0,
           basis,
         })
       ),

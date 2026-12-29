@@ -41,6 +41,8 @@
   "help.checklist.invoice.desc": "Facturez un client ; le stock et la comptabilité se mettent à jour automatiquement.",
   "help.checklist.backup.title": "Effectuez votre première sauvegarde",
   "help.checklist.backup.desc": "Vos données se trouvent sur cet ordinateur : conservez une copie en lieu sûr.",
+  "help.checklist.backupDone.title": "Première sauvegarde effectuée",
+  "help.checklist.backupDone.desc": "L'application en fait une toute seule chaque nuit. Gardez aussi une copie ailleurs.",
   "help.shell.welcome.title": "Bienvenue à bord",
   "help.shell.welcome.body": "Voici un aperçu rapide. Utilisez les flèches ou les boutons ci-dessous, et appuyez sur Esc pour quitter à tout moment.",
   "help.shell.nav.title": "Le menu principal",

@@ -6,13 +6,13 @@
 import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import type { ErpApi } from '../src/preload'
 import { ToastRoot } from '../src/renderer/components/ui/toast'
 import { LocaleProvider } from '../src/renderer/i18n/LocaleProvider'
 import { DashboardPage } from '../src/renderer/pages/dashboard/DashboardPage'
 import { timeframeRange } from '../src/renderer/pages/dashboard/types'
 import { STORAGE_KEY } from '../src/renderer/pages/dashboard/widgetConfig'
 import { RouteProvider, useRoute } from '../src/renderer/router'
+import type { ErpApi } from '../src/shared/erp-api'
 
 const NOW = Math.floor(Date.now() / 1000)
 const aging = (current: string, overdue: string) => ({

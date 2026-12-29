@@ -2,7 +2,7 @@
  * NotificationsList — renders `notifications:list` groups (overdue
  * invoices, bills due soon, low stock, expired and expiring lots, overdue
  * work orders, requests waiting for approval, stale drafts, recurring
- * invoices due) with translated titles,
+ * invoices due, backup problems) with translated titles,
  * up to five entries each and click-through to the detail page. Shared by
  * the dashboard panel and the topbar bell.
  */
@@ -20,6 +20,7 @@ import {
   CalendarSync,
   CalendarX2,
   CheckCircle2,
+  DatabaseBackup,
   Factory,
   FilePen,
   ListTodo,
@@ -43,6 +44,8 @@ const ICON: Record<Notification['kind'], LucideIcon> = {
   expenseClaimsPending: ReceiptText,
   staleDrafts: FilePen,
   recurringDue: CalendarSync,
+  backupFailed: DatabaseBackup,
+  backupIncomplete: DatabaseBackup,
 }
 
 /** Where "Lihat semua" goes for a kind. */
@@ -57,6 +60,8 @@ const KIND_ROUTE: Partial<Record<Notification['kind'], ParamlessRouteKey>> = {
   leaveRequestsPending: 'leave',
   expenseClaimsPending: 'expenses',
   recurringDue: 'sales',
+  backupFailed: 'backup',
+  backupIncomplete: 'backup',
 }
 
 const SEVERITY_ORDER: Record<Notification['severity'], number> = {

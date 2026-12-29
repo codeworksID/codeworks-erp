@@ -2,7 +2,7 @@
  * Parity — emailing documents through the built-in SMTP settings (plan
  * e-invoicing, D6-D7).
  *
- * Runs against the TypeScript backend (oracle) and the Rust port. Nothing
+ * Runs against the Rust core. Nothing
  * reaches a network: mail-kit.ts records every message at the shell seam,
  * fakes the PDF renderer and the secure storage (see that file).
  *
@@ -19,7 +19,7 @@
  *   - validation of every payload and the sign-in gate on all six channels.
  */
 import { readFileSync } from 'node:fs'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import {
   ADMIN_ONLY,
   auditOf,
@@ -43,14 +43,11 @@ import { startWithHost } from './host-kit'
 import {
   FAKE_PDF,
   installMailFakes,
-  resetMailFakes,
   sealedHex,
   sentMails,
   setMailSealing,
   sha256,
 } from './mail-kit'
-
-vi.mock('electron', async () => (await import('./host-kit')).hostElectronMock('mail'))
 
 const NANOID = /^[A-Za-z0-9_-]{21}$/
 const PW = 's3cret-Pa55'
@@ -148,7 +145,6 @@ describe.each(BACKENDS)('email ($name backend)', (backend) => {
   })
 
   afterEach(async () => {
-    await resetMailFakes(backend)
     await backend.stop()
   })
 

@@ -30,17 +30,21 @@ import { useT } from '@renderer/i18n/LocaleProvider'
 import { useFormatters } from '@renderer/lib/format'
 import { plainError } from '@renderer/lib/plainError'
 import { Field } from '@renderer/pages/shared/Field'
+import { useRegion } from '@renderer/state/Region'
 import type { DepreciationRowInfo, FixedAssetInfo } from '@shared/ipc-modules/assets'
 import type { CashAccountInfo } from '@shared/ipc-modules/bank'
+import { zonedClock } from '@shared/zoned-time'
 import { Building2, CalendarClock, Plus } from 'lucide-react'
 import { useCallback, useEffect, useState } from 'react'
 
 const NO_FUNDING = '__none__'
 
-/** 'YYYY-MM-DD' (local input) → noon Jakarta, unix seconds. */
-function dayToUtc(day: string): number {
-  const [y, m, d] = day.split('-').map(Number)
-  return Math.floor(Date.UTC(y ?? 1970, (m ?? 1) - 1, d ?? 1, 5) / 1000)
+/**
+ * 'YYYY-MM-DD' → noon of that day in the company's time zone: the core reads
+ * the depreciation month in that zone, whatever zone this computer is in.
+ */
+function dayToUtc(day: string, timezone: string): number {
+  return zonedClock(timezone).toUtc(day, '12:00')
 }
 
 function today(): string {
@@ -231,6 +235,7 @@ function NewAssetDialog(props: {
   onError: (m: string) => void
 }) {
   const t = useT()
+  const { timezone } = useRegion()
   const [name, setName] = useState('')
   const [category, setCategory] = useState('')
   const [acquired, setAcquired] = useState(today())
@@ -261,7 +266,7 @@ function NewAssetDialog(props: {
     const res = await window.api.call('assets:create', {
       name: name.trim(),
       category: category.trim() || null,
-      acquiredAt: dayToUtc(acquired),
+      acquiredAt: dayToUtc(acquired, timezone),
       cost,
       ...(salvage ? { salvageValue: salvage } : {}),
       usefulLifeMonths: months,
@@ -364,6 +369,7 @@ function AssetDialog(props: {
   onError: (m: string) => void
 }) {
   const t = useT()
+  const { timezone } = useRegion()
   const f = useFormatters()
   const [asset, setAsset] = useState<(FixedAssetInfo & { schedule: DepreciationRowInfo[] }) | null>(
     null
@@ -393,7 +399,7 @@ function AssetDialog(props: {
     if (!asset) return
     const res = await window.api.call('assets:dispose', {
       id: asset.id,
-      disposedAt: dayToUtc(date),
+      disposedAt: dayToUtc(date, timezone),
       proceeds: proceeds || '0',
       cashAccountCode: Number(proceeds || '0') > 0 ? cash : null,
     })
@@ -408,7 +414,10 @@ function AssetDialog(props: {
 
   return (
     <Dialog open={id !== null} onOpenChange={(o) => !o && props.onClose()}>
-      <DialogContent className="flex max-h-[90vh] flex-col sm:max-w-lg">
+      <DialogContent
+        formKey={asset?.status ?? ''}
+        className="flex max-h-[90vh] flex-col sm:max-w-lg"
+      >
         <DialogHeader>
           <DialogTitle>{asset ? `${asset.code} · ${asset.name}` : '…'}</DialogTitle>
           <DialogDescription>

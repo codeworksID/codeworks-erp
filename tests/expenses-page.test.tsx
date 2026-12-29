@@ -109,6 +109,21 @@ describe('ExpensesPage', () => {
     )
   })
 
+  it('names an amount to pay out only while a claim waits for it', async () => {
+    const posted = { ...CLAIM, approvedAtUtc: 1, payable: '75000.0000' }
+    mount({
+      'expenses:listClaims': {
+        ok: true,
+        claims: [
+          { ...posted, status: 'approved' },
+          { ...posted, id: 'c2', status: 'paid', paidAtUtc: 2 },
+        ],
+      },
+    })
+    expect(await screen.findByTestId('expense-claim-c1')).toHaveTextContent('75')
+    expect(screen.getByTestId('expense-claim-c2')).not.toHaveTextContent('75')
+  })
+
   it('shows why a payment was refused in the dialog', async () => {
     mount({
       'expenses:listClaims': {

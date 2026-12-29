@@ -39,6 +39,7 @@ import { Check, Circle, Eye, EyeOff, HardDrive } from 'lucide-react'
 import { type FormEvent, type ReactNode, useEffect, useMemo, useState } from 'react'
 import { AuthLayout } from './AuthLayout'
 import { type BusinessDraft, InvoicePreview } from './InvoicePreview'
+import { SaveRecoveryCode } from './RecoveryCode'
 
 /** Keep in sync with MIN_PASSWORD_LENGTH in src/main/auth/service.ts. */
 const MIN_PASSWORD_LENGTH = 8
@@ -68,7 +69,7 @@ const CURRENCY_OPTIONS = currencies().map((c) => ({
 }))
 
 export function SetupPage() {
-  const { setupRegionPending } = useAuth()
+  const { setupRegionPending, setupRecoveryCode, clearSetupRecoveryCode } = useAuth()
   const t = useT()
   const [started, setStarted] = useState(false)
   const [businessSaved, setBusinessSaved] = useState(false)
@@ -76,13 +77,16 @@ export function SetupPage() {
     const country = deviceCountry()
     return { name: '', country, currency: findCountry(country)?.currency ?? 'USD' }
   })
-  const step: Step = setupRegionPending
-    ? businessSaved
-      ? 'modules'
-      : 'business'
-    : started
-      ? 'account'
-      : 'language'
+  // The code belongs to the account step: nothing else shows until it is saved.
+  const step: Step = setupRecoveryCode
+    ? 'account'
+    : setupRegionPending
+      ? businessSaved
+        ? 'modules'
+        : 'business'
+      : started
+        ? 'account'
+        : 'language'
   const at = STEPS.indexOf(step)
 
   return (
@@ -120,9 +124,21 @@ export function SetupPage() {
           {t('setup.progress', { current: at + 1, total: STEPS.length })}
         </p>
         {/* A new step settles in; the page around it stays. */}
-        <div key={step} className="settle">
+        <div key={setupRecoveryCode ? 'recovery' : step} className="settle">
           {step === 'language' && <LanguageStep onContinue={() => setStarted(true)} />}
-          {step === 'account' && <AccountStep onBack={() => setStarted(false)} />}
+          {step === 'account' &&
+            (setupRecoveryCode ? (
+              <>
+                <StepHeading title={t('recovery.save.title')} desc={t('recovery.save.desc')} />
+                <SaveRecoveryCode
+                  code={setupRecoveryCode}
+                  doneLabel={t('setup.continue')}
+                  onDone={clearSetupRecoveryCode}
+                />
+              </>
+            ) : (
+              <AccountStep onBack={() => setStarted(false)} />
+            ))}
           {step === 'business' && (
             <BusinessStep onSaved={() => setBusinessSaved(true)} onDraft={setBusiness} />
           )}

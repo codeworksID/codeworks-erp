@@ -59,12 +59,12 @@ fn newest_row(
     conn: &Connection,
     base: &str,
     quote_currency: &str,
-    now: i64,
+    ts: i64,
 ) -> rusqlite::Result<Option<RateRow>> {
     conn.query_row(
         "SELECT rate, as_of_utc, source FROM fx_rates WHERE base_currency = ? AND quote_currency = ? AND as_of_utc <= ?
          ORDER BY as_of_utc DESC LIMIT 1",
-        params![base, quote_currency, now],
+        params![base, quote_currency, localtime::day_end(ts)],
         |row| {
             Ok(RateRow {
                 rate: row.get(0)?,
@@ -76,7 +76,8 @@ fn newest_row(
     .optional()
 }
 
-/// The rate a document in `currency` would lock at `now`, or `None`.
+/// The rate a document in `currency` would lock at `now`, or `None`. A rate
+/// counts for the whole local day it was set on (`accounting::locked_rate`).
 ///
 /// A direct row wins a tie and hides an older inverse row; a newer
 /// non-positive inverse row hides an older direct row. Only the chosen row

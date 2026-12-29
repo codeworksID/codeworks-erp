@@ -274,7 +274,7 @@ export function LotDetailDrawer({ lotId, onClose }: LotDetailDrawerProps) {
                       {movements.map(({ row, key }, i) => (
                         <TableRow key={key} data-testid={`lot-trace-row-${i}`}>
                           <TableCell>
-                            <DateCell value={row.tsUtc} withTime />
+                            <DateCell value={row.tsUtc} />
                           </TableCell>
                           <TableCell className="whitespace-nowrap">
                             {movementTypeLabel(t, row.refType)}

@@ -5,7 +5,6 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import type { ReactNode } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { ErpApi } from '../src/preload'
 import { GettingStartedCard } from '../src/renderer/help/GettingStartedCard'
 import { HelpProvider, useHelp } from '../src/renderer/help/HelpContext'
 import { TourOverlay } from '../src/renderer/help/TourOverlay'
@@ -13,6 +12,7 @@ import type { TourStep } from '../src/renderer/help/types'
 import { WelcomeGate } from '../src/renderer/help/WelcomeGate'
 import { LocaleProvider } from '../src/renderer/i18n/LocaleProvider'
 import { RouteProvider, useRoute } from '../src/renderer/router'
+import type { ErpApi } from '../src/shared/erp-api'
 
 vi.mock('../src/renderer/auth/AuthContext', () => ({
   useOptionalAuth: () => ({ user: { id: 'u1', username: 'owner', role: 'admin' } }),
@@ -183,6 +183,15 @@ describe('GettingStartedCard', () => {
     )
     expect(screen.queryByTestId('getting-started-go-customer')).toBeNull()
     expect(screen.getByTestId('getting-started-go-supplier')).toBeInTheDocument()
+  })
+
+  it('a backup the app made by itself is not claimed as the user’s own step', async () => {
+    installApi({ status: { backups: 1 } })
+    wrap(<GettingStartedCard />)
+    const step = await screen.findByTestId('getting-started-step-backup')
+    expect(step).toHaveAttribute('data-done', 'true')
+    expect(step).toHaveTextContent('The app makes one every night by itself')
+    expect(step).not.toHaveTextContent('Make your first backup')
   })
 
   it('hiding it saves the preference', async () => {

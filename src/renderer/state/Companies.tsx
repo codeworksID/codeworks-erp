@@ -20,6 +20,7 @@ import {
   useMemo,
   useState,
 } from 'react'
+import { askToLeave, letNextUnloadThrough } from './unsaved'
 
 /** The company that holds the install-wide actions (backups, new companies). */
 export const HOME_COMPANY_ID = 1
@@ -73,16 +74,29 @@ export function useCompanies(): CompaniesValue {
   return useContext(CompaniesContext)
 }
 
+/** `openCompany` answer when the person kept their unsaved changes. */
+export const STAYED = 'STAYED'
+
 /**
- * Move this window to another company. Resolves to an error code when main
- * refuses; on success the window reloads on the dashboard.
+ * Move this window to another company. Unsaved changes are asked about first:
+ * once the core has switched, the reload must happen, or this screen would
+ * save into the other company. Resolves to STAYED, to an error code when the
+ * core refuses, or to null when the window reloads on the dashboard. A call
+ * that throws may have switched all the same, so the window reloads then too
+ * and shows whichever company the session is in.
  */
 export async function openCompany(
   companyId: number,
   reload: () => void = () => window.location.reload()
 ): Promise<string | null> {
-  const res = await window.api.call('companies:switch', { companyId })
-  if (!res.ok) return res.code
+  if (!(await askToLeave())) return STAYED
+  try {
+    const res = await window.api.call('companies:switch', { companyId })
+    if (!res.ok) return res.code
+  } catch (err) {
+    console.error('[erp] company switch', err)
+  }
+  letNextUnloadThrough()
   clearTemplateConfigCache()
   window.location.hash = '#/'
   reload()

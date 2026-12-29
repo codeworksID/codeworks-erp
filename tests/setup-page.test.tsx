@@ -5,8 +5,8 @@
 import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import type { ErpApi } from '../src/preload'
 import App from '../src/renderer/src/App'
+import type { ErpApi } from '../src/shared/erp-api'
 
 const USER = { id: 'u1', username: 'owner', role: 'admin' as const }
 const PROFILE = { name: '', address: '', phone: '', email: '', npwp: '', logoDataUrl: null }

@@ -80,6 +80,8 @@
   "hr.err.ATTENDANCE_NOT_FOUND": "この記録は既に削除されています。",
   "nav.leave": "休暇",
   "nav.expenses": "経費",
+  "payroll.postAsk.title": "{period}の給与を支払い、記帳しますか？",
+  "payroll.postAsk.body": "{account}から{amount}を支払います。仕訳の日付は、その月の末日の{date}です。",
   "hr.tab.approvals": "承認",
   "hr.field.year": "年",
   "hr.field.status": "ステータス",

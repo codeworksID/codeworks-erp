@@ -6,6 +6,7 @@
 import { describe, expect, it } from 'vitest'
 import { formatCurrency } from '../src/renderer/lib/documentTemplateEngine'
 import {
+  compareDays,
   createFormatters,
   dateInputToEpochSeconds,
   formatAmount,
@@ -131,6 +132,28 @@ describe('parseMoneyInput', () => {
     expect(parseMoneyInput('1.500', 'en')).toBe('1.5')
     expect(parseMoneyInput('1,500', 'en')).toBe('1500')
     expect(parseMoneyInput('1,500', 'id')).toBe('1.5')
+  })
+  it('a dot before three digits is thousands in a currency without decimals', () => {
+    for (const locale of ['en', 'hi', 'ja', 'zh', 'id', 'de']) {
+      expect(parseMoneyInput('15.000', locale, 'IDR'), locale).toBe('15000')
+      expect(parseMoneyInput('-1.500', locale, 'JPY'), locale).toBe('-1500')
+      // Not a thousands group: read as before.
+      expect(parseMoneyInput('0.125', locale, 'IDR'), locale).toBe('0.125')
+      expect(parseMoneyInput('15.5', locale, 'IDR'), locale).toBe('15.5')
+    }
+    // The decimal comma keeps working, and so does every other currency.
+    expect(parseMoneyInput('234,567', 'id', 'IDR')).toBe('234.567')
+    expect(parseMoneyInput('234,567', 'en', 'IDR')).toBe('234567')
+    expect(parseMoneyInput('1,234.567', 'en', 'IDR')).toBe('1234.567')
+    expect(parseMoneyInput('1.125', 'en', 'USD')).toBe('1.125')
+    expect(parseMoneyInput('1.125', 'en', 'KWD')).toBe('1.125')
+    expect(parseMoneyInput('1.125', 'en')).toBe('1.125')
+  })
+  it('compareDays looks at the local day only', () => {
+    const at = (d: number, h: number) => new Date(2026, 9, d, h).getTime() / 1000
+    expect(compareDays(at(5, 0), at(5, 23))).toBe(0)
+    expect(compareDays(at(5, 23), at(6, 0))).toBeLessThan(0)
+    expect(compareDays(at(6, 0), at(5, 23))).toBeGreaterThan(0)
   })
   it('rejects garbage and empty', () => {
     expect(parseMoneyInput('')).toBeNull()

@@ -15,6 +15,7 @@
 use std::collections::{HashMap, HashSet};
 
 use regex::Regex;
+use rusqlite::types::Value as SqlValue;
 use rusqlite::{params, params_from_iter, Connection, OptionalExtension, Transaction};
 use rust_decimal::Decimal;
 use serde_json::{json, Value};
@@ -24,7 +25,7 @@ use crate::audit::{self, Entry};
 use crate::dispatch::Core;
 use crate::error::CoreError;
 use crate::stock_lots::{self, LotAllocation};
-use crate::{guard, jsfmt, sequences};
+use crate::{guard, jsfmt, localtime, region, sequences};
 
 const ITEM_COLUMNS: &str = "id, sku, name, uom, default_cost, sell_price, min_qty, is_active, \
      efaktur_opt, efaktur_code, efaktur_unit, item_type, expense_account_id, barcode, created_at, \
@@ -135,14 +136,15 @@ fn ledger_error(error: LedgerError) -> InvError {
 
 /// `inventory-handler.ts` error mapping for the item channels.
 fn items_envelope(err: InvError) -> Value {
-    if err.code == Some("INVENTORY_ITEM_NOT_FOUND") {
-        return error("INVENTORY_ITEM_NOT_FOUND", err.message);
+    if let Some(code @ ("INVENTORY_ITEM_NOT_FOUND" | "INVENTORY_HAS_STOCK")) = err.code {
+        return error(code, err.message);
     }
     let lowered = err.message.to_lowercase();
     if lowered.contains("already exists")
         || lowered.contains("unique")
         || lowered.contains("invalid_")
         || lowered.contains("item_has_stock_history")
+        || lowered.contains("barcode_exists")
     {
         return error("INVENTORY_INVALID_INPUT", err.message);
     }
@@ -511,6 +513,22 @@ pub(crate) struct CreateItemInput {
     pub created_by_user_id: Option<String>,
 }
 
+/// A scan must mean one item, so live items never share a barcode.
+fn assert_barcode_free(conn: &Connection, barcode: &str, except_id: &str) -> Result<(), InvError> {
+    let clash: Option<String> = conn
+        .query_row(
+            "SELECT sku FROM items WHERE barcode = ? AND deleted_at IS NULL AND id <> ? LIMIT 1",
+            params![barcode, except_id],
+            |row| row.get(0),
+        )
+        .optional()
+        .map_err(InvError::from)?;
+    match clash {
+        Some(sku) => Err(InvError::plain(format!("barcode_exists: {sku}"))),
+        None => Ok(()),
+    }
+}
+
 pub(crate) fn create_item(
     conn: &Connection,
     now: i64,
@@ -554,6 +572,9 @@ pub(crate) fn create_item_in_tx(
         input.expense_account_id.clone(),
     )?;
     let barcode = normalize_barcode(input.barcode.clone())?.flatten();
+    if let Some(code) = &barcode {
+        assert_barcode_free(conn, code, &id)?;
+    }
     let mut sku = input
         .sku
         .as_deref()
@@ -703,6 +724,9 @@ fn update_item(
         Some(value) => value,
         None => before.barcode.clone(),
     };
+    if let Some(code) = barcode.as_ref().filter(|_| barcode != before.barcode) {
+        assert_barcode_free(conn, code, id)?;
+    }
     if item_type == "service" && before.item_type != "service" {
         let moved = conn
             .query_row(
@@ -768,6 +792,22 @@ fn update_item(
     Ok(after)
 }
 
+fn has_stock(conn: &Connection, id: &str) -> Result<bool, InvError> {
+    let mut statement = conn
+        .prepare("SELECT qty FROM stock_levels WHERE item_id = ?")
+        .map_err(InvError::from)?;
+    let rows = statement
+        .query_map(params![id], |row| row.get::<_, String>(0))
+        .map_err(InvError::from)?;
+    for qty in rows {
+        let qty = jsfmt::parse_decimal(&qty.map_err(InvError::from)?).map_err(core_error)?;
+        if !qty.is_zero() {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
 fn soft_delete_item(
     conn: &Connection,
     now: i64,
@@ -775,6 +815,12 @@ fn soft_delete_item(
     id: &str,
 ) -> Result<Value, InvError> {
     let before = require_active_item(conn, id)?;
+    if has_stock(conn, id)? {
+        return Err(InvError::op(
+            "INVENTORY_HAS_STOCK",
+            format!("item_has_stock: {id}"),
+        ));
+    }
     conn.execute(
         "UPDATE items SET deleted_at = ?, updated_at = ? WHERE id = ?",
         params![now, now, id],
@@ -946,28 +992,6 @@ pub(crate) fn movements_for_refs(
     Ok(rows)
 }
 
-fn movement_json(
-    id: &str,
-    ts_utc: i64,
-    input: &StockMoveInput,
-    qty_in: &str,
-    qty_out: &str,
-    unit_cost: &str,
-) -> Value {
-    json!({
-        "id": id,
-        "tsUtc": ts_utc,
-        "itemId": input.item_id.clone(),
-        "warehouseId": input.warehouse_id.clone(),
-        "qtyIn": qty_in,
-        "qtyOut": qty_out,
-        "unitCost": unit_cost,
-        "refType": input.ref_type.clone(),
-        "refId": input.ref_id.clone(),
-        "createdByUserId": input.created_by_user_id.clone(),
-    })
-}
-
 fn require_stock_item(
     conn: &Connection,
     item_id: &str,
@@ -1119,25 +1143,6 @@ pub(crate) fn receive_stock_in_tx(
     receive_stock_inner(tx, now, actor, input)
 }
 
-pub(crate) fn receive_stock(
-    conn: &Connection,
-    now: i64,
-    actor: Option<&str>,
-    input: &StockMoveInput,
-) -> Result<Value, InvError> {
-    let transaction = conn.unchecked_transaction().map_err(InvError::from)?;
-    let result = receive_stock_in_tx(&transaction, now, actor, input)?;
-    transaction.commit().map_err(InvError::from)?;
-    Ok(movement_json(
-        &result.id,
-        input.ts_utc.unwrap_or(now),
-        input,
-        &result.qty_in,
-        &result.qty_out,
-        &result.unit_cost,
-    ))
-}
-
 fn issue_stock_inner(
     conn: &Connection,
     now: i64,
@@ -1243,25 +1248,6 @@ pub(crate) fn issue_stock_in_tx(
     input: &StockMoveInput,
 ) -> Result<StockMoveResult, InvError> {
     issue_stock_inner(tx, now, actor, input)
-}
-
-pub(crate) fn issue_stock(
-    conn: &Connection,
-    now: i64,
-    actor: Option<&str>,
-    input: &StockMoveInput,
-) -> Result<Value, InvError> {
-    let transaction = conn.unchecked_transaction().map_err(InvError::from)?;
-    let result = issue_stock_in_tx(&transaction, now, actor, input)?;
-    transaction.commit().map_err(InvError::from)?;
-    Ok(movement_json(
-        &result.id,
-        input.ts_utc.unwrap_or(now),
-        input,
-        &result.qty_in,
-        &result.qty_out,
-        &result.unit_cost,
-    ))
 }
 
 // ── Warehouses ──────────────────────────────────────────────────────────
@@ -1951,6 +1937,88 @@ struct PlannedMovement {
     cost: Decimal,
 }
 
+/// Stock in / out typed in by hand, without a purchase or a sale. The books
+/// follow: in is Dr 1300 / Cr 3100 (starting stock), out is Dr 5300 / Cr 1300.
+/// Mirrors `operations.ts#moveStockByHand`.
+fn move_stock_by_hand(
+    conn: &Connection,
+    now: i64,
+    actor: Option<&str>,
+    direction: stock_lots::Direction,
+    input: &StockMoveInput,
+) -> Result<(), InvError> {
+    let inbound = matches!(direction, stock_lots::Direction::In);
+    let transaction = conn.unchecked_transaction().map_err(InvError::from)?;
+    accounting::assert_period_open(&transaction, now).map_err(ledger_error)?;
+    let moved = if inbound {
+        receive_stock_in_tx(&transaction, now, actor, input)?
+    } else {
+        issue_stock_in_tx(&transaction, now, actor, input)?
+    };
+    let qty = if inbound {
+        &moved.qty_in
+    } else {
+        &moved.qty_out
+    };
+    let qty = jsfmt::parse_decimal(qty).map_err(core_error)?;
+    let unit_cost = jsfmt::parse_decimal(&moved.unit_cost).map_err(core_error)?;
+    let value = rs20(qty * unit_cost)
+        .round_dp_with_strategy(4, rust_decimal::RoundingStrategy::MidpointAwayFromZero);
+    if !value.is_zero() {
+        let sku: String = transaction
+            .query_row(
+                "SELECT sku FROM items WHERE id = ?",
+                params![input.item_id],
+                |row| row.get(0),
+            )
+            .map_err(InvError::from)?;
+        let other_code = if inbound { "3100" } else { "5300" };
+        check_system_account(&transaction, "1300")?;
+        let inventory = accounting::require_system_account_in_tx(&transaction, now, "1300")
+            .map_err(ledger_error)?;
+        check_system_account(&transaction, other_code)?;
+        let other = accounting::require_system_account_in_tx(&transaction, now, other_code)
+            .map_err(ledger_error)?;
+        let (debit_account, credit_account) = if inbound {
+            (inventory, other)
+        } else {
+            (other, inventory)
+        };
+        let amount = q(&value);
+        let currency = region::base_currency(&transaction);
+        let line = |account_id: String, debit: &str, credit: &str| LineInput {
+            account_id,
+            debit: debit.to_string(),
+            credit: credit.to_string(),
+            currency_code: currency.clone(),
+            fx_rate_locked: "1".to_string(),
+            original_currency_code: None,
+            original_amount: None,
+        };
+        let journal = JournalInput {
+            ts_utc: now,
+            memo: format!(
+                "{} {sku}",
+                if inbound {
+                    accounting::memo_text(&transaction, "Stok masuk", "Stock in")
+                } else {
+                    accounting::memo_text(&transaction, "Stok keluar", "Stock out")
+                }
+            ),
+            ref_type: Some("stock_movement".to_string()),
+            ref_id: Some(moved.id.clone()),
+            posted_by: actor.map(str::to_string),
+            lines: vec![
+                line(debit_account, &amount, "0"),
+                line(credit_account, "0", &amount),
+            ],
+        };
+        accounting::insert_journal_entry_in_tx(&transaction, now, actor, &journal)
+            .map_err(ledger_error)?;
+    }
+    transaction.commit().map_err(InvError::from)
+}
+
 fn check_system_account(conn: &Connection, code: &str) -> Result<(), InvError> {
     let row: Option<(String, i64)> = conn
         .query_row(
@@ -2132,8 +2200,12 @@ fn post_adjustment(
         let journal = JournalInput {
             ts_utc: now,
             memo: format!(
-                "Stock {} {}",
-                before.kind,
+                "{} {}",
+                if before.kind == "opname" {
+                    accounting::memo_text(&transaction, "Stok opname", "Stock opname")
+                } else {
+                    accounting::memo_text(&transaction, "Penyesuaian stok", "Stock adjustment")
+                },
                 before
                     .document_number
                     .clone()
@@ -2147,7 +2219,7 @@ fn post_adjustment(
                     account_id: debit_account,
                     debit: abs.clone(),
                     credit: "0".to_string(),
-                    currency_code: "IDR".to_string(),
+                    currency_code: region::base_currency(conn),
                     fx_rate_locked: "1".to_string(),
                     original_currency_code: None,
                     original_amount: None,
@@ -2156,7 +2228,7 @@ fn post_adjustment(
                     account_id: credit_account,
                     debit: "0".to_string(),
                     credit: abs,
-                    currency_code: "IDR".to_string(),
+                    currency_code: region::base_currency(conn),
                     fx_rate_locked: "1".to_string(),
                     original_currency_code: None,
                     original_amount: None,
@@ -2828,8 +2900,8 @@ fn get_stock_card(conn: &Connection, payload: &Value) -> Result<Value, InvError>
     let to = payload_i64(payload, "to");
 
     let mut sql = String::from(
-        "SELECT id, ts_utc, warehouse_id, qty_in, qty_out, unit_cost, ref_type, ref_id FROM \
-         stock_movements WHERE item_id = ?",
+        "SELECT id, ts_utc, warehouse_id, qty_in, qty_out, unit_cost, ref_type, ref_id, rowid \
+         FROM stock_movements WHERE item_id = ?",
     );
     if warehouse_id.is_some() {
         sql.push_str(" AND warehouse_id = ?");
@@ -2837,7 +2909,6 @@ fn get_stock_card(conn: &Connection, payload: &Value) -> Result<Value, InvError>
     if to.is_some() {
         sql.push_str(" AND ts_utc <= ?");
     }
-    sql.push_str(" ORDER BY ts_utc ASC, rowid ASC");
 
     let mut statement = conn.prepare(&sql).map_err(InvError::from)?;
     let mut bound: Vec<&dyn rusqlite::ToSql> = vec![&item_id];
@@ -2849,7 +2920,7 @@ fn get_stock_card(conn: &Connection, payload: &Value) -> Result<Value, InvError>
     }
     let movements = statement
         .query_map(bound.as_slice(), |row| {
-            Ok((
+            let movement = (
                 row.get::<_, String>(0)?,
                 row.get::<_, i64>(1)?,
                 row.get::<_, String>(2)?,
@@ -2858,11 +2929,14 @@ fn get_stock_card(conn: &Connection, payload: &Value) -> Result<Value, InvError>
                 row.get::<_, String>(5)?,
                 row.get::<_, Option<String>>(6)?,
                 row.get::<_, Option<String>>(7)?,
-            ))
+            );
+            Ok((movement.1, row.get(8)?, movement))
         })
         .map_err(InvError::from)?
         .collect::<Result<Vec<_>, _>>()
         .map_err(InvError::from)?;
+    // Only the display order: costs were fixed when each movement was booked.
+    let movements = localtime::oldest_day_first(movements);
 
     let mut qty = zero();
     let mut value = zero();
@@ -3099,16 +3173,22 @@ fn item_stock_totals(
 fn list_stock_movements(conn: &Connection, payload: &Value) -> Result<Value, InvError> {
     let item_id = field_str(payload, "itemId");
     let limit = payload_i64(payload, "limit").unwrap_or(UNLIMITED_ROWS);
+    let source = "stock_movements WHERE item_id = ?";
+    let item = [SqlValue::Text(item_id.to_string())];
+    let Some(window) =
+        localtime::day_window(conn, source, &item, limit, 0).map_err(InvError::from)?
+    else {
+        return Ok(json!({ "ok": true, "movements": [] }));
+    };
     let mut statement = conn
-        .prepare(
+        .prepare(&format!(
             "SELECT id, ts_utc, item_id, warehouse_id, qty_in, qty_out, unit_cost, ref_type, \
-             ref_id, created_by_user_id FROM stock_movements WHERE item_id = ? ORDER BY ts_utc \
-             DESC, id DESC LIMIT ?",
-        )
+             ref_id, created_by_user_id, rowid FROM {source} AND ts_utc >= ? AND ts_utc <= ?"
+        ))
         .map_err(InvError::from)?;
     let rows = statement
-        .query_map(params![item_id, limit], |row| {
-            Ok(json!({
+        .query_map(params![item_id, window.from, window.to], |row| {
+            let movement = json!({
                 "id": row.get::<_, String>(0)?,
                 "tsUtc": row.get::<_, i64>(1)?,
                 "itemId": row.get::<_, String>(2)?,
@@ -3119,11 +3199,13 @@ fn list_stock_movements(conn: &Connection, payload: &Value) -> Result<Value, Inv
                 "refType": row.get::<_, Option<String>>(7)?,
                 "refId": row.get::<_, Option<String>>(8)?,
                 "createdByUserId": row.get::<_, Option<String>>(9)?,
-            }))
+            });
+            Ok((row.get(1)?, row.get(10)?, movement))
         })
         .map_err(InvError::from)?
         .collect::<Result<Vec<_>, _>>()
         .map_err(InvError::from)?;
+    let rows = localtime::newest_day_first(rows, window.skip, limit);
     Ok(json!({ "ok": true, "movements": rows }))
 }
 
@@ -3293,7 +3375,7 @@ pub(crate) fn handle(
                     raw_lots.as_deref(),
                 )
                 .map_err(InvError::from_stock_lot)?;
-                receive_stock(conn, now, ctx_actor, &input)?;
+                move_stock_by_hand(conn, now, ctx_actor, stock_lots::Direction::In, &input)?;
                 let level = get_stock_level(conn, &input.item_id, &warehouse_id)?;
                 if level.is_null() {
                     return Ok(error(
@@ -3327,7 +3409,7 @@ pub(crate) fn handle(
                     raw_lots.as_deref(),
                 )
                 .map_err(InvError::from_stock_lot)?;
-                issue_stock(conn, now, ctx_actor, &input)?;
+                move_stock_by_hand(conn, now, ctx_actor, stock_lots::Direction::Out, &input)?;
                 let level = get_stock_level(conn, &input.item_id, &warehouse_id)?;
                 if level.is_null() {
                     return Ok(error(
@@ -3362,7 +3444,10 @@ pub(crate) fn handle(
                         return err.envelope();
                     }
                 }
-                if err.code == Some("INVENTORY_INSUFFICIENT_STOCK") {
+                if matches!(
+                    err.code,
+                    Some("INVENTORY_INSUFFICIENT_STOCK" | "PERIOD_CLOSED" | "ACCOUNT_INACTIVE")
+                ) {
                     return err.envelope();
                 }
                 if err.message.to_lowercase().contains("item_not_found") {

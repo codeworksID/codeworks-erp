@@ -105,14 +105,74 @@ fn stat_error_for(path: &Path) -> String {
 }
 
 /// Read the entire file, translating a missing file into Node's stat text.
-pub(super) fn read_text(path: &Path) -> Result<String, String> {
-    fs::read_to_string(path).map_err(|error| {
+fn read_bytes(path: &Path) -> Result<Vec<u8>, String> {
+    fs::read(path).map_err(|error| {
         if error.kind() == std::io::ErrorKind::NotFound {
             stat_error_for(path)
         } else {
             error.to_string()
         }
     })
+}
+
+/// What bytes 0x80-0x9F mean in Windows-1252; every other byte is the
+/// character with the same number. The five unassigned bytes keep their
+/// control character, as browsers decode them.
+const WINDOWS_1252_HIGH: [char; 32] = [
+    '\u{20ac}', '\u{81}', '\u{201a}', '\u{192}', '\u{201e}', '\u{2026}', '\u{2020}', '\u{2021}',
+    '\u{2c6}', '\u{2030}', '\u{160}', '\u{2039}', '\u{152}', '\u{8d}', '\u{17d}', '\u{8f}',
+    '\u{90}', '\u{2018}', '\u{2019}', '\u{201c}', '\u{201d}', '\u{2022}', '\u{2013}', '\u{2014}',
+    '\u{2dc}', '\u{2122}', '\u{161}', '\u{203a}', '\u{153}', '\u{9d}', '\u{17e}', '\u{178}',
+];
+
+fn decode_windows_1252(bytes: &[u8]) -> String {
+    bytes
+        .iter()
+        .map(|&byte| match byte {
+            0x80..=0x9f => WINDOWS_1252_HIGH[usize::from(byte - 0x80)],
+            _ => char::from(byte),
+        })
+        .collect()
+}
+
+fn decode_utf16(bytes: &[u8], unit: fn([u8; 2]) -> u16) -> Result<String, String> {
+    let pairs = bytes.chunks_exact(2);
+    let whole = pairs.remainder().is_empty();
+    let units: Vec<u16> = pairs.map(|pair| unit([pair[0], pair[1]])).collect();
+    String::from_utf16(&units)
+        .ok()
+        .filter(|_| whole)
+        .ok_or_else(|| "the file is not valid UTF-16 text".to_string())
+}
+
+/// Decode UTF-8 or UTF-16 text and drop its byte order mark. `Ok(None)`
+/// means there is no mark and the bytes are not UTF-8.
+fn decode_unicode(bytes: &[u8]) -> Result<Option<String>, String> {
+    if let Some(body) = bytes.strip_prefix(b"\xff\xfe") {
+        return decode_utf16(body, u16::from_le_bytes).map(Some);
+    }
+    if let Some(body) = bytes.strip_prefix(b"\xfe\xff") {
+        return decode_utf16(body, u16::from_be_bytes).map(Some);
+    }
+    if let Some(body) = bytes.strip_prefix(b"\xef\xbb\xbf") {
+        return std::str::from_utf8(body)
+            .map(|text| Some(text.to_string()))
+            .map_err(|_| "the file is not valid UTF-8 text".to_string());
+    }
+    Ok(std::str::from_utf8(bytes).ok().map(str::to_string))
+}
+
+/// CSV has no declared encoding: text that is not Unicode is what Excel's
+/// plain "CSV" writes on a Western Windows, Windows-1252.
+fn read_csv_text(path: &Path) -> Result<String, String> {
+    let bytes = read_bytes(path)?;
+    Ok(decode_unicode(&bytes)?.unwrap_or_else(|| decode_windows_1252(&bytes)))
+}
+
+/// JSON is Unicode by definition; anything else is refused, not guessed.
+fn read_json_text(path: &Path) -> Result<String, String> {
+    decode_unicode(&read_bytes(path)?)?
+        .ok_or_else(|| "the JSON file is not valid UTF-8 or UTF-16 text".to_string())
 }
 
 /// Copy one parsed row into a fresh plain object: drop prototype-polluting
@@ -448,9 +508,8 @@ fn guess_delimiter(text: &str, skip_empty_lines: bool) -> u8 {
 
 fn csv_headers(path: &Path) -> Result<(Vec<String>, Vec<String>), String> {
     assert_file_size(path)?;
-    let text = read_text(path)?;
-    let text = text.strip_prefix('\u{feff}').unwrap_or(&text);
-    let first = CsvRecords::new(text, guess_delimiter(text, false)).next();
+    let text = read_csv_text(path)?;
+    let first = CsvRecords::new(&text, guess_delimiter(&text, false)).next();
     let Some(first) = first else {
         return Ok((Vec::new(), Vec::new()));
     };
@@ -461,9 +520,8 @@ fn csv_headers(path: &Path) -> Result<(Vec<String>, Vec<String>), String> {
 
 fn csv_rows(path: &Path, limit: Option<usize>) -> Result<ParsedSheet, String> {
     assert_file_size(path)?;
-    let text = read_text(path)?;
-    let text = text.strip_prefix('\u{feff}').unwrap_or(&text);
-    let mut records = CsvRecords::new(text, guess_delimiter(text, true));
+    let text = read_csv_text(path)?;
+    let mut records = CsvRecords::new(&text, guess_delimiter(&text, true));
     let Some(first) = records.next() else {
         return Ok((Vec::new(), Vec::new(), Vec::new()));
     };
@@ -551,19 +609,105 @@ fn cell_is_blank(cell: &Data) -> bool {
     }
 }
 
+/// One XML tag: its name without prefix, and where it starts and ends.
+struct XmlTag<'a> {
+    name: &'a str,
+    /// The tag from its name to before `>`.
+    body: &'a str,
+    closing: bool,
+    self_closing: bool,
+    end: usize,
+}
+
+/// The next element tag at or after `from`. Skips comments, CDATA,
+/// declarations and processing instructions; `>` inside a quoted attribute
+/// does not end a tag.
+fn next_tag(xml: &str, mut from: usize) -> Option<XmlTag<'_>> {
+    loop {
+        let start = from + xml.get(from..)?.find('<')?;
+        let rest = &xml[start..];
+        let skipped = [("<!--", "-->"), ("<![CDATA[", "]]>"), ("<?", "?>")]
+            .into_iter()
+            .find(|(open, _)| rest.starts_with(open));
+        if let Some((_, close)) = skipped {
+            from = start + rest.find(close)? + close.len();
+            continue;
+        }
+        let mut quote = None;
+        let length = rest.bytes().position(|byte| {
+            match quote {
+                Some(open) if byte == open => quote = None,
+                Some(_) => {}
+                None if byte == b'"' || byte == b'\'' => quote = Some(byte),
+                None => return byte == b'>',
+            }
+            false
+        })?;
+        let inner = &rest[1..length];
+        let body = inner.strip_prefix('/').unwrap_or(inner);
+        let full_name = body
+            .split(|ch: char| ch.is_ascii_whitespace() || ch == '/')
+            .next()
+            .unwrap_or("");
+        return Some(XmlTag {
+            name: full_name.rsplit(':').next().unwrap_or(full_name),
+            body,
+            closing: inner.starts_with('/'),
+            self_closing: inner.ends_with('/'),
+            end: start + length + 1,
+        });
+    }
+}
+
+/// An attribute's raw value; `name` includes any prefix.
 fn xml_attr(tag: &str, name: &str) -> Option<String> {
-    let needle = format!("{name}=\"");
-    let start = tag.find(&needle)? + needle.len();
-    let end = tag[start..].find('"')? + start;
-    Some(tag[start..end].to_string())
+    let mut from = 0;
+    while let Some(found) = tag[from..].find(name) {
+        let start = from + found;
+        from = start + name.len();
+        if !tag[..start].ends_with(|ch: char| ch.is_ascii_whitespace()) {
+            continue;
+        }
+        let Some(value) = tag[from..].trim_start().strip_prefix('=') else {
+            continue;
+        };
+        let value = value.trim_start();
+        let quote = value.chars().next().filter(|ch| matches!(ch, '"' | '\''))?;
+        return value[1..].split(quote).next().map(str::to_string);
+    }
+    None
 }
 
 fn xml_unescape(text: &str) -> String {
-    text.replace("&lt;", "<")
-        .replace("&gt;", ">")
-        .replace("&quot;", "\"")
-        .replace("&apos;", "'")
-        .replace("&amp;", "&")
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(start) = rest.find('&') {
+        out.push_str(&rest[..start]);
+        rest = &rest[start..];
+        let decoded = rest.find(';').and_then(|end| {
+            let ch = match &rest[1..end] {
+                "lt" => '<',
+                "gt" => '>',
+                "quot" => '"',
+                "apos" => '\'',
+                "amp" => '&',
+                entity => {
+                    let number = entity.strip_prefix('#')?;
+                    let code = match number.strip_prefix(['x', 'X']) {
+                        Some(hex) => u32::from_str_radix(hex, 16),
+                        None => number.parse(),
+                    };
+                    char::from_u32(code.ok()?)?
+                }
+            };
+            Some((ch, end + 1))
+        });
+        let (ch, length) = decoded.unwrap_or(('&', 1));
+        out.push(ch);
+        rest = &rest[length..];
+    }
+    out.push_str(rest);
+    out
 }
 
 fn cell_position(reference: &str) -> Option<(usize, usize)> {
@@ -577,10 +721,53 @@ fn cell_position(reference: &str) -> Option<(usize, usize)> {
     }
     let mut column = 0usize;
     for letter in letters.bytes() {
-        column = column * 26 + usize::from(letter.to_ascii_uppercase() - b'A' + 1);
+        column = column
+            .checked_mul(26)?
+            .checked_add(usize::from(letter.to_ascii_uppercase() - b'A' + 1))?;
     }
     let row: usize = digits.parse().ok()?;
-    Some((row - 1, column - 1))
+    Some((row.checked_sub(1)?, column - 1))
+}
+
+type XlsxArchive = zip::ZipArchive<fs::File>;
+
+fn archive_text(archive: &mut XlsxArchive, name: &str) -> Option<String> {
+    let mut text = String::new();
+    archive.by_name(name).ok()?.read_to_string(&mut text).ok()?;
+    Some(text)
+}
+
+/// Where the workbook's first tab lives. File numbers need not follow the
+/// tab order, so go through the workbook's relationships as calamine does.
+fn first_sheet_path(archive: &mut XlsxArchive) -> Option<String> {
+    let workbook = archive_text(archive, "xl/workbook.xml")?;
+    let relationships = archive_text(archive, "xl/_rels/workbook.xml.rels")?;
+    let find = |xml: &str, matches: &dyn Fn(&XmlTag) -> bool, attribute: &str| {
+        let mut from = 0;
+        while let Some(tag) = next_tag(xml, from) {
+            if !tag.closing && matches(&tag) {
+                return xml_attr(tag.body, attribute);
+            }
+            from = tag.end;
+        }
+        None
+    };
+    let id = find(&workbook, &|tag| tag.name == "sheet", "r:id")?;
+    let target = find(
+        &relationships,
+        &|tag| {
+            tag.name == "Relationship" && xml_attr(tag.body, "Id").as_deref() == Some(id.as_str())
+        },
+        "Target",
+    )?;
+    let target = xml_unescape(&target);
+    Some(if let Some(absolute) = target.strip_prefix('/') {
+        absolute.to_string()
+    } else if target.starts_with("xl/") {
+        target
+    } else {
+        format!("xl/{target}")
+    })
 }
 
 /// Calamine parses `t="str"` (a cached formula string, which SheetJS also
@@ -589,60 +776,61 @@ fn cell_position(reference: &str) -> Option<(usize, usize)> {
 /// records the declared `!ref` start/end: calamine trims to the cells it
 /// read, but SheetJS anchors its grid on `!ref`.
 fn xlsx_sheet_meta(path: &Path) -> SheetMeta {
-    let mut meta = SheetMeta::default();
-    let Ok(file) = fs::File::open(path) else {
-        return meta;
-    };
-    let Ok(mut archive) = zip::ZipArchive::new(file) else {
-        return meta;
-    };
-    let sheet_name = (0..archive.len())
-        .filter_map(|index| {
-            archive
-                .by_index(index)
-                .ok()
-                .map(|entry| entry.name().to_string())
+    fs::File::open(path)
+        .ok()
+        .and_then(|file| zip::ZipArchive::new(file).ok())
+        .and_then(|mut archive| {
+            let sheet = first_sheet_path(&mut archive)?;
+            archive_text(&mut archive, &sheet)
         })
-        .find(|name| name.starts_with("xl/worksheets/sheet") && name.ends_with(".xml"));
-    let Some(sheet_name) = sheet_name else {
-        return meta;
-    };
-    let Ok(mut sheet) = archive.by_name(&sheet_name) else {
-        return meta;
-    };
-    let mut xml = String::new();
-    if sheet.read_to_string(&mut xml).is_err() {
-        return meta;
-    }
-    if let Some(position) = xml.find("<dimension") {
-        if let Some(close) = xml[position..].find('>') {
-            let tag = &xml[position..position + close];
-            if let Some(reference) = xml_attr(tag, "ref") {
-                meta.dimension_start = reference.split(':').next().and_then(cell_position);
-                meta.dimension_end = reference.rsplit(':').next().and_then(cell_position);
+        .map(|xml| sheet_meta(&xml))
+        .unwrap_or_default()
+}
+
+fn sheet_meta(xml: &str) -> SheetMeta {
+    let mut meta = SheetMeta::default();
+    // Cells without a reference follow the previous one, as in calamine.
+    let (mut row, mut column) = (0usize, 0usize);
+    let mut text_cell = None;
+    let mut from = 0;
+    while let Some(tag) = next_tag(xml, from) {
+        from = tag.end;
+        match (tag.name, tag.closing) {
+            ("dimension", false) => {
+                if let Some(reference) = xml_attr(tag.body, "ref") {
+                    meta.dimension_start = reference.split(':').next().and_then(cell_position);
+                    meta.dimension_end = reference.rsplit(':').next().and_then(cell_position);
+                }
             }
-        }
-    }
-    let mut rest = xml.as_str();
-    while let Some(position) = rest.find("<c ") {
-        let cell = &rest[position..];
-        let Some(close) = cell.find('>') else {
-            break;
-        };
-        let tag = &cell[..close];
-        if xml_attr(tag, "t").as_deref() == Some("str") {
-            if let (Some(reference), Some(value)) = (
-                xml_attr(tag, "r"),
-                cell[close + 1..]
-                    .strip_prefix("<v>")
-                    .and_then(|body| body.find("</v>").map(|end| &body[..end])),
-            ) {
-                if let Some(position) = cell_position(&reference) {
+            ("row", false) => {
+                if let Some(number) = xml_attr(tag.body, "r").and_then(|r| r.parse().ok()) {
+                    row = usize::saturating_sub(number, 1);
+                }
+            }
+            ("c", false) => {
+                let position = xml_attr(tag.body, "r")
+                    .and_then(|reference| cell_position(&reference))
+                    .unwrap_or((row, column));
+                column = position.1 + 1;
+                text_cell = (!tag.self_closing
+                    && xml_attr(tag.body, "t").as_deref() == Some("str"))
+                .then_some(position);
+            }
+            // The formula (`<f>`) may come before the cached value.
+            ("v", false) if !tag.self_closing => {
+                if let Some(position) = text_cell {
+                    let value = xml[tag.end..].split('<').next().unwrap_or("");
                     meta.overrides.insert(position, xml_unescape(value));
                 }
             }
+            ("c", true) => text_cell = None,
+            ("sheetData", true) => break,
+            _ => {}
         }
-        rest = &cell[close + 1..];
+        if tag.name == "row" && (tag.closing || tag.self_closing) {
+            row += 1;
+            column = 0;
+        }
     }
     meta
 }
@@ -792,7 +980,7 @@ fn grid_source_index(grid: usize, origin: usize, first_used: usize) -> Option<us
 
 fn json_rows(path: &Path, limit: Option<usize>) -> Result<ParsedSheet, String> {
     assert_file_size(path)?;
-    let text = read_text(path)?;
+    let text = read_json_text(path)?;
     let data: Value = serde_json::from_str(&text).map_err(|error| error.to_string())?;
     let Value::Array(items) = data else {
         return Err(format!(
@@ -864,4 +1052,189 @@ pub(super) fn read_headers(path: &Path, format: Format) -> Result<Vec<String>, S
         .filter(|name| !name.trim().is_empty())
         .filter(|name| !FORBIDDEN_KEYS.contains(&name.as_str()))
         .collect())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::Write;
+    use std::path::PathBuf;
+
+    struct TempFile(PathBuf);
+
+    impl TempFile {
+        fn new(extension: &str, bytes: &[u8]) -> Self {
+            let name = format!("erp-import-{}.{extension}", nanoid::nanoid!());
+            let path = std::env::temp_dir().join(name);
+            fs::write(&path, bytes).unwrap();
+            Self(path)
+        }
+    }
+
+    impl Drop for TempFile {
+        fn drop(&mut self) {
+            let _ = fs::remove_file(&self.0);
+        }
+    }
+
+    fn rows_of(extension: &str, format: Format, bytes: &[u8]) -> Result<Vec<Value>, String> {
+        let file = TempFile::new(extension, bytes);
+        parse_file(&file.0, format, None)
+            .map(|(rows, _)| rows.into_iter().map(Value::Object).collect())
+    }
+
+    fn csv(bytes: &[u8]) -> Result<Vec<Value>, String> {
+        rows_of("csv", Format::Csv, bytes)
+    }
+
+    fn utf16(text: &str, mark: [u8; 2], bytes: fn(u16) -> [u8; 2]) -> Vec<u8> {
+        let mut out = mark.to_vec();
+        out.extend(text.encode_utf16().flat_map(bytes));
+        out
+    }
+
+    const TEXT: &str = "code,name\r\n01,Caf\u{e9} \u{20ac} \u{201c}x\u{201d} \u{65e5}\u{1f600}\r\n";
+
+    #[test]
+    fn csv_reads_utf8_and_utf16() {
+        let expected = vec![serde_json::json!({
+            "code": "01", "name": "Caf\u{e9} \u{20ac} \u{201c}x\u{201d} \u{65e5}\u{1f600}",
+        })];
+        assert_eq!(csv(TEXT.as_bytes()).unwrap(), expected);
+        assert_eq!(
+            csv(&[b"\xef\xbb\xbf", TEXT.as_bytes()].concat()).unwrap(),
+            expected
+        );
+        let little = utf16(TEXT, [0xff, 0xfe], u16::to_le_bytes);
+        assert_eq!(csv(&little).unwrap(), expected);
+        assert_eq!(
+            csv(&utf16(TEXT, [0xfe, 0xff], u16::to_be_bytes)).unwrap(),
+            expected
+        );
+        assert!(csv(&little[..little.len() - 1]).is_err());
+        assert!(csv(b"\xef\xbb\xbfcode\r\n\xe9\r\n").is_err());
+    }
+
+    #[test]
+    fn csv_falls_back_to_windows_1252() {
+        // As German Excel saves it: semicolons, one byte per character.
+        let bytes = b"Stra\xdfe;name;zip\r\nM\xfcnchen;\x80 5 \x93x\x94 \x96 \x92s \x8a\x9f;01\r\n";
+        let file = TempFile::new("csv", bytes);
+        assert_eq!(
+            read_headers(&file.0, Format::Csv).unwrap(),
+            ["Stra\u{df}e", "name", "zip"]
+        );
+        assert_eq!(
+            csv(bytes).unwrap(),
+            vec![serde_json::json!({
+                "Stra\u{df}e": "M\u{fc}nchen",
+                "name": "\u{20ac} 5 \u{201c}x\u{201d} \u{2013} \u{2019}s \u{160}\u{178}",
+                "zip": "01",
+            })]
+        );
+    }
+
+    #[test]
+    fn json_is_unicode_only() {
+        let text = "[{\"name\":\"Caf\u{e9}\"}]";
+        let expected = vec![serde_json::json!({ "name": "Caf\u{e9}" })];
+        let json = |bytes: &[u8]| rows_of("json", Format::Json, bytes);
+        assert_eq!(json(text.as_bytes()).unwrap(), expected);
+        assert_eq!(
+            json(&[b"\xef\xbb\xbf", text.as_bytes()].concat()).unwrap(),
+            expected
+        );
+        assert_eq!(
+            json(&utf16(text, [0xff, 0xfe], u16::to_le_bytes)).unwrap(),
+            expected
+        );
+        assert_eq!(
+            json(&utf16(text, [0xfe, 0xff], u16::to_be_bytes)).unwrap(),
+            expected
+        );
+        assert!(json(b"[{\"name\":\"Caf\xe9\"}]").is_err());
+    }
+
+    /// A workbook whose first tab is `sheet2.xml`; `sheet1.xml` is the
+    /// second tab and holds text that must never leak into the import.
+    fn workbook(sheet_data: &str) -> Vec<u8> {
+        const MAIN: &str = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
+        const REL: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+        let sheet = |data: &str| {
+            format!("<?xml version=\"1.0\"?><worksheet xmlns=\"{MAIN}\">{data}</worksheet>")
+        };
+        let parts = [
+            (
+                "[Content_Types].xml",
+                "<Types xmlns=\"http://schemas.openxmlformats.org/package/2006/content-types\"/>"
+                    .to_string(),
+            ),
+            (
+                "xl/worksheets/sheet1.xml",
+                sheet("<sheetData><row r=\"2\"><c r=\"A2\" t=\"str\"><v>OTHER</v></c></row></sheetData>"),
+            ),
+            ("xl/worksheets/sheet2.xml", sheet(sheet_data)),
+            (
+                "xl/workbook.xml",
+                format!(
+                    "<workbook xmlns=\"{MAIN}\" xmlns:r=\"{REL}\"><sheets>\
+                     <sheet name=\"Data\" sheetId=\"2\" r:id=\"rId2\"/>\
+                     <sheet name=\"Other\" sheetId=\"1\" r:id=\"rId1\"/></sheets></workbook>"
+                ),
+            ),
+            (
+                "xl/_rels/workbook.xml.rels",
+                format!(
+                    "<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\">\
+                     <Relationship Id=\"rId1\" Type=\"{REL}/worksheet\" Target=\"worksheets/sheet1.xml\"/>\
+                     <Relationship Id=\"rId2\" Type=\"{REL}/worksheet\" Target=\"worksheets/sheet2.xml\"/>\
+                     </Relationships>"
+                ),
+            ),
+            (
+                "xl/styles.xml",
+                format!(
+                    "<styleSheet xmlns=\"{MAIN}\"><cellXfs count=\"2\"><xf numFmtId=\"0\"/>\
+                     <xf numFmtId=\"14\"/></cellXfs></styleSheet>"
+                ),
+            ),
+        ];
+        let mut zip = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+        for (name, text) in parts {
+            zip.start_file(name, zip::write::SimpleFileOptions::default())
+                .unwrap();
+            zip.write_all(text.as_bytes()).unwrap();
+        }
+        zip.finish().unwrap().into_inner()
+    }
+
+    #[test]
+    fn xlsx_formula_text_keeps_leading_zeros() {
+        let bytes = workbook(
+            "<dimension ref=\"A1:F3\"/><sheetData><row r=\"1\">\
+             <c r=\"A1\" t=\"str\"><v>code</v></c><c r=\"B1\" t=\"str\"><v>plain</v></c>\
+             <c r=\"C1\" t=\"str\"><v>number</v></c><c r=\"D1\" t=\"str\"><v>date</v></c>\
+             <c r=\"E1\" t=\"str\"><v>text</v></c><c r=\"F1\" t=\"str\"><v>sum</v></c></row>\
+             <row r=\"2\"><c r=\"A2\" t=\"str\"><f>TEXT(C2,\"00000\")</f><v>00123</v></c>\
+             <c r=\"B2\" t=\"str\"><v>00456</v></c><c r=\"C2\"><v>123</v></c>\
+             <c r=\"D2\" s=\"1\"><v>45000</v></c>\
+             <c r=\"E2\" t=\"inlineStr\"><is><t>007</t></is></c>\
+             <c r=\"F2\"><f>C2+1</f><v>124</v></c></row>\
+             <row><c t=\"str\"><f t=\"shared\" si=\"0\"/><v>1e5</v></c>\
+             <c t='str'><f>B2&amp;\"&gt;\"</f><v>&#233; &amp;lt; &lt;</v></c></row></sheetData>",
+        );
+        assert_eq!(
+            rows_of("xlsx", Format::Xlsx, &bytes).unwrap(),
+            vec![
+                serde_json::json!({
+                    "code": "00123", "plain": "00456", "number": 123.0,
+                    "date": 45000.0, "text": "007", "sum": 124.0,
+                }),
+                serde_json::json!({
+                    "code": "1e5", "plain": "\u{e9} &lt; <", "number": null,
+                    "date": null, "text": null, "sum": null,
+                }),
+            ]
+        );
+    }
 }

@@ -13,11 +13,11 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { ErpApi } from '../src/preload'
 import { ToastRoot } from '../src/renderer/components/ui/toast'
 import { LocaleProvider } from '../src/renderer/i18n/LocaleProvider'
 import { REPORT_STORAGE_KEY, ReportsPage } from '../src/renderer/pages/reports/ReportsPage'
 import { RouteProvider, useRoute } from '../src/renderer/router'
+import type { ErpApi } from '../src/shared/erp-api'
 
 const AGING_EMPTY = {
   asOf: 1,

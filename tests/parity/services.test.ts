@@ -2,7 +2,7 @@
  * Parity — services projects (services:*, the Projects add-on): the team
  * with bill / cost rates, timesheets, and invoicing by time or retainer.
  *
- * Runs against the TypeScript backend (oracle) and the Rust port.
+ * Runs against the Rust core.
  *
  * Projects themselves (`projects:*`) belong to a later wave, so projects,
  * customers and re-billable costs are inserted with SQL. Members and time
@@ -31,7 +31,7 @@
  * which is 2027 in every zone at T0.
  */
 
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import {
   ADMIN_WINDOW,
   DAY,
@@ -41,14 +41,6 @@ import {
   signInBoth,
 } from './fixtures'
 import { BACKENDS, type Envelope, T0 } from './harness'
-
-vi.mock('electron', async () => {
-  const { electronMock } = await import('./electron-mock')
-  const { tmpdir: tmp } = await import('node:os')
-  const { join: j } = await import('node:path')
-  const dir = j(tmp(), 'erp-parity-ts-services')
-  return { ...electronMock, app: { ...electronMock.app, getPath: () => dir } }
-})
 
 const NANOID = expect.stringMatching(/^[A-Za-z0-9_-]{21}$/)
 const GUEST_WINDOW = 3

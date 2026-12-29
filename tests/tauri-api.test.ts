@@ -1,50 +1,27 @@
 /**
- * `window.api` on Tauri — the renderer bridge that replaces the Electron
- * preload when the app runs inside a Tauri window.
- *
- * The React code calls `window.api.<method>(request)` and must not notice
- * which shell it runs in. So this test loads the real Electron preload
- * (with a fake `electron`) and checks that the Tauri bridge sends the
- * same channel and the same payload for every one of its methods,
- * through the single Tauri command `ipc_invoke`.
+ * `window.api` — the bridge between the screens and the Rust core.
  *
  * Covered:
- *   - same method names as the preload (175 methods + `call`);
- *   - same channel and payload per method, with and without an argument;
+ *   - one function per row of `API_METHODS` (178 methods) + `call`;
+ *   - every method sends its channel and payload through the single Tauri
+ *     command `ipc_invoke`, with and without an argument;
  *   - the backend's answer is returned untouched;
- *   - `call` only accepts module channels;
+ *   - `call` only accepts module channels, and every module channel has a
+ *     known prefix;
  *   - an UNAUTHENTICATED answer fires the `erp:session-lost` DOM event;
  *   - `installTauriApi` only installs inside Tauri and never overwrites
  *     an existing `window.api`.
  */
 import { clearMocks, mockIPC } from '@tauri-apps/api/mocks'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-
-const state = vi.hoisted(() => ({
-  exposed: {} as Record<string, unknown>,
-  electronCalls: [] as Array<[string, unknown]>,
-}))
-
-vi.mock('electron', () => ({
-  contextBridge: {
-    exposeInMainWorld: (key: string, value: unknown) => {
-      state.exposed[key] = value
-    },
-  },
-  ipcRenderer: {
-    invoke: async (channel: string, args: unknown) => {
-      state.electronCalls.push([channel, args])
-      return { ok: true }
-    },
-  },
-}))
-
-await import('../src/preload/index')
-const { createTauriApi, installTauriApi } = await import('../src/renderer/src/tauri-api')
+import { createTauriApi, installTauriApi } from '../src/renderer/src/tauri-api'
+import { API_METHODS } from '../src/shared/api-methods'
+import { ipcChannels } from '../src/shared/ipc'
+import { moduleChannels } from '../src/shared/ipc-modules'
+import { isModuleChannelName } from '../src/shared/ipc-modules/prefixes'
 
 type AnyApi = Record<string, (...args: unknown[]) => Promise<unknown>>
 
-const electronApi = state.exposed.api as AnyApi
 const REQUEST = { probe: 'x', n: 1 }
 
 let tauriCalls: Array<[string, unknown]> = []
@@ -65,7 +42,6 @@ function leaveTauri(): void {
 beforeEach(() => {
   tauriCalls = []
   tauriReply = { ok: true }
-  state.electronCalls.length = 0
   useTauri()
 })
 
@@ -75,49 +51,41 @@ afterEach(() => {
 })
 
 describe('Tauri window.api bridge', () => {
-  it('has exactly the methods of the Electron preload', () => {
-    const tauriApi = createTauriApi() as unknown as AnyApi
-    const names = Object.keys(electronApi).sort()
-    expect(names.length).toBe(176)
-    expect(Object.keys(tauriApi).sort()).toEqual(names)
-    for (const name of names) expect(typeof tauriApi[name], name).toBe('function')
+  it('has one function per row of the method table, plus call', () => {
+    const api = createTauriApi() as unknown as AnyApi
+    const names = [...API_METHODS.map(([method]) => method as string), 'call'].sort()
+    expect(names.length).toBe(179)
+    expect(new Set(names).size).toBe(179)
+    expect(Object.keys(api).sort()).toEqual(names)
+    for (const name of names) expect(typeof api[name], name).toBe('function')
   })
 
-  it('sends the same channel and payload as the preload for every method', async () => {
-    const tauriApi = createTauriApi() as unknown as AnyApi
-    const methods = Object.keys(electronApi).filter((name) => name !== 'call')
-    expect(methods.length).toBe(175)
-    for (const name of methods) {
-      state.electronCalls.length = 0
+  it('sends the channel and the request of every method', async () => {
+    const api = createTauriApi() as unknown as AnyApi
+    for (const [name, channel, arg] of API_METHODS) {
       tauriCalls = []
-      await (electronApi[name] as (r: unknown) => Promise<unknown>)(REQUEST)
-      await (tauriApi[name] as (r: unknown) => Promise<unknown>)(REQUEST)
-      expect(state.electronCalls.length, name).toBe(1)
-      const [channel, payload] = state.electronCalls[0] as [string, unknown]
+      await (api[name] as (r: unknown) => Promise<unknown>)(REQUEST)
+      const payload = arg === 'none' ? {} : REQUEST
       expect(tauriCalls, name).toEqual([['ipc_invoke', { channel, payload }]])
     }
   })
 
-  it('sends the same default payload as the preload when a method is called without an argument', async () => {
-    const tauriApi = createTauriApi() as unknown as AnyApi
-    const methods = Object.keys(electronApi).filter((name) => name !== 'call')
-    for (const name of methods) {
-      state.electronCalls.length = 0
+  it('sends {} when a method that declares a default is called without an argument', async () => {
+    const api = createTauriApi() as unknown as AnyApi
+    for (const [name, channel, arg] of API_METHODS) {
       tauriCalls = []
-      await (electronApi[name] as () => Promise<unknown>)()
-      await (tauriApi[name] as () => Promise<unknown>)()
-      const [channel, payload] = state.electronCalls[0] as [string, unknown]
-      expect(tauriCalls.length, name).toBe(1)
-      const [cmd, args] = tauriCalls[0] as [string, { channel: string; payload?: unknown }]
-      expect(cmd, name).toBe('ipc_invoke')
+      await (api[name] as () => Promise<unknown>)()
+      const [, args] = tauriCalls[0] as [string, { channel: string; payload?: unknown }]
       expect(args.channel, name).toBe(channel)
-      expect(args.payload ?? null, name).toEqual(payload ?? null)
+      expect(args.payload ?? null, name).toEqual(arg === 'required' ? null : {})
     }
   })
 
+  it('every module channel matches a module prefix', () => {
+    expect(Object.keys(moduleChannels).filter((c) => !isModuleChannelName(c))).toEqual([])
+  })
+
   it('covers every core channel exactly once', async () => {
-    const { ipcChannels } = await import('../src/shared/ipc')
-    const { isModuleChannelName } = await import('../src/shared/ipc-modules/prefixes')
     const tauriApi = createTauriApi() as unknown as AnyApi
     for (const name of Object.keys(tauriApi).filter((n) => n !== 'call')) {
       await (tauriApi[name] as (r: unknown) => Promise<unknown>)(REQUEST)
@@ -126,7 +94,7 @@ describe('Tauri window.api bridge', () => {
     const core = Object.keys(ipcChannels)
       .filter((c) => !isModuleChannelName(c))
       .sort()
-    expect(core.length).toBe(175)
+    expect(core.length).toBe(178)
     expect(sent).toEqual(core)
   })
 
@@ -204,7 +172,7 @@ describe('installTauriApi', () => {
     expect((window as unknown as { api?: unknown }).api).toBeUndefined()
   })
 
-  it('never replaces an existing window.api (Electron preload wins)', () => {
+  it('never replaces an existing window.api', () => {
     const existing = { marker: true }
     ;(window as unknown as { api?: unknown }).api = existing
     expect(installTauriApi()).toBe(false)

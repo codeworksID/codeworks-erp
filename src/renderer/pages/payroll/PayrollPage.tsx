@@ -4,7 +4,7 @@
  */
 
 import { Button } from '@renderer/components/ui/button'
-import { askDelete, askVoid } from '@renderer/components/ui/confirm-host'
+import { askDelete, askVoid, confirmAction } from '@renderer/components/ui/confirm-host'
 import {
   Dialog,
   DialogContent,
@@ -28,7 +28,7 @@ import { useOptionalToast } from '@renderer/components/ui/toast'
 import { accountName } from '@renderer/i18n/active'
 import { useT } from '@renderer/i18n/LocaleProvider'
 import { escapeHtml, printDocumentHtml } from '@renderer/lib/documentTemplateEngine'
-import { useFormatters } from '@renderer/lib/format'
+import { dateInputToEpochSeconds, useFormatters } from '@renderer/lib/format'
 import { plainError } from '@renderer/lib/plainError'
 import { saveFile } from '@renderer/lib/saveFile'
 import { Field } from '@renderer/pages/shared/Field'
@@ -330,6 +330,29 @@ ${Number(l.leaveDays) > 0 || Number(l.unpaidDays) > 0 ? `<p>${escapeHtml(t('payr
 
   const draft = run?.status === 'draft'
   const sum = (...v: string[]) => f.amount(String(v.reduce((s, x) => s + Number(x || 0), 0)))
+  /** One column of the table, added up over every employee. */
+  const total = (of: (l: PayrollLineInfo) => string[]) => sum(...(run?.lines ?? []).flatMap(of))
+
+  /** Paying moves money and books the month, so say how much, from where and when. */
+  async function post(r: PayrollRunInfo) {
+    const account = cash.find((a) => a.code === payFrom)
+    const [year = 0, month = 0] = r.period.split('-').map(Number)
+    const yes = await confirmAction({
+      title: t('payroll.postAsk.title', { period: r.period }),
+      body: t('payroll.postAsk.body', {
+        amount: f.amount(r.totals.netPay),
+        account: account ? accountName(account.code, account.name) : payFrom,
+        // `payroll:postRun` dates the entry on the last day of the month.
+        date: f.date(new Date(year, month, 0)),
+      }),
+      confirm: t('payroll.post'),
+      variant: 'default',
+    })
+    if (!yes) return
+    if (await act(window.api.call('payroll:postRun', { runId: r.id, cashAccountCode: payFrom })))
+      await load()
+  }
+
   return (
     <Dialog open={id !== null} onOpenChange={(o) => !o && props.onClose()}>
       <DialogContent className="flex max-h-[92vh] flex-col sm:max-w-6xl">
@@ -423,9 +446,17 @@ ${Number(l.leaveDays) > 0 || Number(l.unpaidDays) > 0 ? `<p>${escapeHtml(t('payr
               <tfoot className="border-t font-medium">
                 <tr>
                   <td className="py-2">{t('payroll.total')}</td>
-                  <td className="py-2 text-right tabular-nums" colSpan={4}>
-                    {f.amount(run.totals.earnings)}
-                  </td>
+                  {[
+                    total((l) => [l.salary, l.allowance, l.dailyAllowance]),
+                    total((l) => [l.overtime, l.overtimePay]),
+                    total((l) => [l.bonus, l.thr]),
+                    total((l) => [l.unpaidDeduction, l.otherDeduction, l.loanDeduction]),
+                  ].map((amount, column) => (
+                    // biome-ignore lint/suspicious/noArrayIndexKey: fixed columns
+                    <td key={column} className="py-2 text-right tabular-nums">
+                      {amount}
+                    </td>
+                  ))}
                   {isId && (
                     <td className="py-2 text-right tabular-nums">
                       {f.amount(run.totals.employeeBpjs)}
@@ -506,20 +537,7 @@ ${Number(l.leaveDays) > 0 || Number(l.unpaidDays) > 0 ? `<p>${escapeHtml(t('payr
                   ))}
                 </SelectContent>
               </Select>
-              <Button
-                onClick={async () => {
-                  if (
-                    await act(
-                      window.api.call('payroll:postRun', {
-                        runId: run.id,
-                        cashAccountCode: payFrom,
-                      })
-                    )
-                  )
-                    await load()
-                }}
-                data-testid="payroll-post"
-              >
+              <Button onClick={() => void post(run)} data-testid="payroll-post">
                 {t('payroll.post')}
               </Button>
             </>
@@ -1317,7 +1335,7 @@ function KasbonTab() {
           onClick={async () => {
             const res = await window.api.call('payroll:createLoan', {
               employeeId: who,
-              date: Math.floor(new Date(`${form.date}T12:00:00+07:00`).getTime() / 1000),
+              date: dateInputToEpochSeconds(form.date) ?? 0,
               amount: form.amount,
               installment: form.installment,
               note: form.note.trim() || null,

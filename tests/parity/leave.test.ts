@@ -2,7 +2,7 @@
  * Parity — leave types, balances, requests, the unpaid-leave payroll hook
  * and the admins' `leaveRequestsPending` bell entry (plan leave-expenses).
  *
- * Covered, on both backends:
+ * Covered:
  *   - hr:getConfig / setConfig (`hr.config`, default off);
  *   - leave:listTypes / saveTypes (seeded annual / sick / unpaid; refusals);
  *   - leave:getBalances / setEntitlement: entitlement from the employee's
@@ -19,7 +19,7 @@
  *   - notifications:list `leaveRequestsPending` for admins only;
  *   - gates and validation.
  */
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { BACKENDS, type Envelope, T0 } from './harness'
 import {
   ADMIN_WINDOW,
@@ -43,8 +43,6 @@ import {
   unauthenticated,
 } from './hr-kit'
 import { invalid, LEAVE_EXPENSE_CHANNELS, refused } from './people-kit'
-
-vi.mock('electron', async () => (await import('./electron-mock')).electronMock)
 
 const ID = expect.stringMatching(NANOID)
 

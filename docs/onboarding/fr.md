@@ -13,7 +13,7 @@ Les exemples mettent en scène Kopi Senja, un distributeur de café en Indonési
 
 ## Installer l'application et configurer votre entreprise
 
-Lancez le programme d'installation, `CodeWorks-ERP-0.1.0-x64.exe`, et suivez les étapes. Ouvrez ensuite CodeWorks ERP depuis le menu Démarrer. À la première ouverture, l'application vous demande quatre choses :
+Lancez le programme d'installation et suivez les étapes. Ouvrez ensuite CodeWorks ERP depuis le menu Démarrer. À la première ouverture, l'application vous demande quatre choses :
 
 1. **Langue.** Choisissez l'une des neuf langues et cliquez sur **Continuer**. Ce guide utilise le français.
 2. **Votre compte.** Choisissez un nom d'utilisateur et un mot de passe d'au moins 8 caractères, puis cliquez sur **Créer le compte**. C'est le compte administrateur.
@@ -23,7 +23,7 @@ Lancez le programme d'installation, `CodeWorks-ERP-0.1.0-x64.exe`, et suivez les
 Une fenêtre intitulée **Vos comptes sont prêts** s'affiche. Cliquez sur **Ignorer pour le moment** pour suivre ce guide, ou faites d'abord la visite d'une minute.
 
 > [!WARNING]
-> Gardez votre mot de passe en lieu sûr. L'application n'envoie pas d'e-mail « mot de passe oublié », car votre compte n'existe que sur votre PC.
+> L'application affiche ensuite votre **code de récupération**, une seule fois. Notez-le et gardez-le ailleurs que sur cet ordinateur : il permet de définir un nouveau mot de passe en cas d'oubli. Il n'y a pas d'e-mail de réinitialisation, car votre compte n'existe que sur votre PC.
 
 ## Se repérer dans l'application
 
@@ -36,7 +36,7 @@ Vous arrivez sur le **Tableau de bord**, qui affiche les ventes, le bénéfice e
 | Opérations | Fabrication, Projets, Construction | Fabriquer des produits et gérer les chantiers et projets de vos clients |
 | Finances | Comptabilité, Rapprochement bancaire, Immobilisations, Rapports | Suivre le bénéfice, la trésorerie et les taxes |
 | Personnel | Présences, Congés, Notes de frais, Paie | Suivre le temps de travail et payer le personnel |
-| Système | Paramètres, Profil de l'entreprise, Sauvegarde, Journal d'audit, Récemment supprimés | Gérer l'application et vos données |
+| Système | Paramètres, Profil de l'entreprise, Sauvegarde, Journal d'audit, Corbeille | Gérer l'application et vos données |
 
 Vous ne voyez que les modules choisis lors de la configuration. Un administrateur peut activer les autres dans **Paramètres > Modules** ; désactiver un module ne supprime rien.
 
@@ -316,9 +316,9 @@ Ces copies se trouvent sur le même PC : elles ne servent donc à rien s'il tom
 > [!WARNING]
 > Notez le mot de passe de récupération de la copie chiffrée. Il vous le faudra pour restaurer vos données sur un nouveau PC. La restauration remplace tout ce qui a été saisi depuis cette sauvegarde.
 
-### Journal d'audit et Récemment supprimés
+### Journal d'audit et Corbeille
 
-**Journal d'audit** montre qui a créé, modifié ou supprimé quelque chose, et quand. Personne ne peut le modifier. **Récemment supprimés** permet à un administrateur de récupérer des articles, des clients, des fournisseurs et des brouillons supprimés.
+**Journal d'audit** montre qui a créé, modifié ou supprimé quelque chose, et quand. Personne ne peut le modifier. **Corbeille** permet à un administrateur de récupérer des articles, des clients, des fournisseurs et des brouillons supprimés.
 
 ## Problèmes courants
 
@@ -333,4 +333,4 @@ Appuyez d'abord sur **F1** : l'aide explique la page où vous êtes et peut vou
 | Vous ne pouvez pas annuler une facture | Annulez d'abord ses paiements et ses avoirs |
 | Vous ne pouvez pas enregistrer ou comptabiliser à une date passée | Ce mois est clôturé. Un administrateur peut le rouvrir dans **Comptabilité** |
 | Un utilisateur a oublié son mot de passe | Un administrateur le réinitialise sur la page **Utilisateurs** |
-| Le seul administrateur a oublié son mot de passe | L'outil de réinitialisation est fourni avec le code source de l'application et nécessite une personne ayant des connaissances techniques. Un second compte administrateur évite ce problème |
+| Le seul administrateur a oublié son mot de passe | Cliquez sur **Mot de passe oublié ?** sur la page de connexion et saisissez le code de récupération. Sans code, seul un autre administrateur peut réinitialiser le mot de passe. Vérifiez sur la page **Utilisateurs** que vous avez un code |

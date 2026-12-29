@@ -1,7 +1,8 @@
 {
-  "trash.title": "Item Terhapus",
-  "trash.pageTitle": "Item Terhapus",
+  "trash.title": "Sampah",
+  "trash.pageTitle": "Sampah",
   "trash.pageSubtitle": "Data yang dihapus disimpan di sini agar dapat dipulihkan oleh administrator.",
+  "trash.olderLeftOut": "Penghapusan yang lebih lama tidak ditampilkan di sini. Semuanya ada di Log Audit.",
   "trash.refresh": "Muat ulang",
   "trash.column.module": "Modul",
   "trash.column.code": "Kode / Nomor",
@@ -44,7 +45,6 @@
   "login.feature.stock.title": "Persediaan real-time",
   "login.feature.stock.body": "Stok multi-gudang dengan harga pokok rata-rata bergerak, stok opname, dan transfer gudang.",
   "login.forgotTitle": "Lupa kata sandi?",
-  "login.forgotBody": "Minta administrator mengatur ulang dari Pengaturan › Pengguna.",
   "login.devAccounts": "Akun pengembangan:",
   "login.devAdmin": "Admin:",
   "login.devStaff": "Staf:",

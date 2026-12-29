@@ -1,7 +1,7 @@
 /**
  * Parity — purchase requests (purchaseRequests:*).
  *
- * Runs against the TypeScript backend (oracle) and the Rust port.
+ * Runs against the Rust core.
  *
  * Source: src/main/purchasing/requests.ts, routed by
  * src/main/ipc/commerce-handlers.ts through modules-dispatch `wrap`.
@@ -27,7 +27,7 @@
  *   - getConfig / setConfig with the settings row and its audit;
  *   - list ordering and filters, request validation, the IPC guard.
  */
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import {
   ADMIN_WINDOW,
   DAY,
@@ -39,14 +39,6 @@ import {
   signInBoth,
 } from './fixtures'
 import { BACKENDS, type Envelope, login, type SeedUser, T0 } from './harness'
-
-vi.mock('electron', async () => {
-  const { electronMock } = await import('./electron-mock')
-  const { tmpdir: tmp } = await import('node:os')
-  const { join: j } = await import('node:path')
-  const dir = j(tmp(), 'erp-parity-ts-purchase-requests')
-  return { ...electronMock, app: { ...electronMock.app, getPath: () => dir } }
-})
 
 const NANOID = /^[A-Za-z0-9_-]{21}$/
 const CLERK: SeedUser = { username: 'clerk', password: 'clerk-pass-1', role: 'user' }
@@ -481,6 +473,57 @@ describe.each(BACKENDS)('purchase-requests ($name backend)', (backend) => {
       }
       expect(await snapshot()).toEqual(before)
       expect((await create()).documentNumber).toBe('PR-001/2027')
+    })
+
+    it('takes the requester and the approver from the session, never from the payload', async () => {
+      const spoof = {
+        requestedByUserId: rootId,
+        requestedByName: 'root',
+        createdByUserId: rootId,
+        actorUserId: rootId,
+        status: 'approved',
+        documentNumber: 'PR-999/2027',
+      }
+      const r = await create({ lines: [{ itemId: 'i1', qty: '1' }], ...spoof })
+      expect(r).toMatchObject({
+        requestedByUserId: staffId,
+        requestedByName: 'staff',
+        status: 'draft',
+        documentNumber: 'PR-001/2027',
+      })
+      const stored = async () =>
+        backend.sql(
+          'SELECT requested_by_user_id, decided_by_user_id, status FROM purchase_requests WHERE id = ?',
+          [r.id]
+        )
+      expect(await stored()).toEqual([
+        { requested_by_user_id: staffId, decided_by_user_id: null, status: 'draft' },
+      ])
+      expect((await auditRows('purchase_request')).map((a) => a.actor)).toEqual([staffId])
+
+      // Claiming to be the requester does not open someone else's request.
+      const hijack = {
+        id: r.id,
+        requestedByUserId: clerkId,
+        actorUserId: staffId,
+        lines: [{ itemId: 'i1', qty: '99' }],
+      }
+      const before = await snapshot()
+      expect(await call('purchaseRequests:update', hijack, CLERK_WINDOW)).toEqual({
+        ok: false,
+        code: 'FORBIDDEN',
+        message: FORBIDDEN_MESSAGE,
+      })
+      expect(await snapshot()).toEqual(before)
+
+      // An edit keeps the requester; the approver is whoever approves.
+      const edited = { id: r.id, lines: [{ itemId: 'i1', qty: '2' }], requestedByUserId: rootId }
+      await step('purchaseRequests:update', edited, STAFF_WINDOW)
+      await step('purchaseRequests:submit', { id: r.id }, STAFF_WINDOW)
+      await step('purchaseRequests:approve', { id: r.id, decidedByUserId: staffId })
+      expect(await stored()).toEqual([
+        { requested_by_user_id: staffId, decided_by_user_id: rootId, status: 'approved' },
+      ])
     })
 
     it('rejects malformed requests', async () => {

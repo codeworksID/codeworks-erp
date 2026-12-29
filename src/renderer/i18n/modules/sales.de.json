@@ -555,5 +555,13 @@
   "projects.form.pph42@world": "Vom Kunden einbehaltene Steuer %",
   "projects.form.pph42Hint@world": "0 eingeben, wenn der Kunde den vollen Betrag zahlt.",
   "projects.wh.pph42@world": "Einbehaltene Steuer",
-  "projects.wh.hint42@world": "Behält der Kunde Steuer ein und zahlt den Rest, erfassen Sie es hier: Die Rechnung ist ausgeglichen. Steuerbescheinigung aufbewahren."
+  "projects.wh.hint42@world": "Behält der Kunde Steuer ein und zahlt den Rest, erfassen Sie es hier: Die Rechnung ist ausgeglichen. Steuerbescheinigung aufbewahren.",
+  "sales.creditNote.taxFromInvoice": "(wie auf der Rechnung)",
+  "sales.progress.partly_delivered": "Teilweise geliefert",
+  "sales.progress.delivered": "Geliefert, nicht berechnet",
+  "sales.progress.partly_invoiced": "Teilweise berechnet",
+  "sales.progress.services_left": "Dienstleistungen nicht berechnet",
+  "sales.detail.invoiceDelivery": "Rechnung für {number} erstellen",
+  "sales.detail.deliveryInvoiced": "Rechnung als Entwurf gespeichert",
+  "sales.detail.openDeliveries": "Lieferscheine öffnen"
 }

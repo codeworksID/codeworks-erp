@@ -26,11 +26,11 @@ import {
   LineItemsEditor,
   linesFromServer,
   linesSignature,
-  linesTotals,
   PartyCombobox,
   standardTaxRate,
   toDocumentLinePayload,
   toInvoiceLinePayload,
+  useDocumentAmounts,
   useSaveShortcut,
   useTaxCodes,
   validateLines,
@@ -65,7 +65,7 @@ import { baseCurrency } from '@renderer/state/Region'
 import type { Customer, InventoryItem, SalesOrder } from '@shared/ipc'
 import { ArrowLeft, Loader2, Save } from 'lucide-react'
 import { type FormEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { dueDateFromTerms } from './salesData'
+import { dueDateFromTerms, salesErrorMessage } from './salesData'
 import type { SalesDocKind, SalesFormRequest } from './salesIntent'
 
 export interface SalesFormState {
@@ -145,6 +145,8 @@ export function SalesDocumentForm({
   const [loading, setLoading] = useState<boolean>(
     Boolean(request.editId || request.fromQuoteId || request.fromOrderId || request.duplicateId)
   )
+  // The invoice of a delivery note stays with the note's order.
+  const [fromDelivery, setFromDelivery] = useState(false)
   const [editNumber, setEditNumber] = useState<string>('')
   const [submitted, setSubmitted] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -241,6 +243,7 @@ export function SalesDocumentForm({
           if (!res.ok) return fail(businessErrorMessage(t, res))
           const inv = res.invoice
           const keepDates = Boolean(request.editId)
+          if (!cancelled) setFromDelivery(keepDates && Boolean(inv.deliveryOrderId))
           const issueDate = keepDates
             ? toDateInputValue(inv.issuedAtUtc ?? inv.createdAt)
             : base.issueDate
@@ -289,7 +292,7 @@ export function SalesDocumentForm({
             dueDate: dueDateFromTerms(base.issueDate, terms),
             salesOrderId: isInvoice ? res.order.id : '',
             pricesIncludeTax: res.order.pricesIncludeTax === true,
-            lines: withFallbackLine(linesFromServer(res.lines, items)),
+            lines: withFallbackLine(linesFromServer(res.openServiceLines ?? res.lines, items)),
           })
         }
         setLoading(false)
@@ -349,8 +352,9 @@ export function SalesDocumentForm({
         salesOrderId: orderId,
         customerId: res.order.customerId,
         currencyCode: res.order.currencyCode,
+        pricesIncludeTax: res.order.pricesIncludeTax === true,
         dueDate: prev.dueTouched ? prev.dueDate : dueDateFromTerms(prev.issueDate, terms),
-        lines: withFallbackLine(linesFromServer(res.lines, items)),
+        lines: withFallbackLine(linesFromServer(res.openServiceLines ?? res.lines, items)),
       }))
       toast?.({ title: t('sales.form.linesFromOrder', { number: docNumberOf(res.order) }) })
     } catch (err) {
@@ -417,7 +421,7 @@ export function SalesDocumentForm({
             id: request.editId,
             customerId: state.customerId,
             currencyCode: state.currencyCode,
-            ...(state.pricesIncludeTax ? { pricesIncludeTax: true } : {}),
+            pricesIncludeTax: state.pricesIncludeTax,
             lines,
           }
           if (kind === 'quote') {
@@ -445,7 +449,7 @@ export function SalesDocumentForm({
           const req = {
             customerId: state.customerId,
             currencyCode: state.currencyCode,
-            ...(state.pricesIncludeTax ? { pricesIncludeTax: true } : {}),
+            pricesIncludeTax: state.pricesIncludeTax,
             lines,
           }
           if (kind === 'quote') {
@@ -487,7 +491,7 @@ export function SalesDocumentForm({
             customerId: state.customerId,
             currencyCode: state.currencyCode,
             salesOrderId: state.salesOrderId || null,
-            ...(state.pricesIncludeTax ? { pricesIncludeTax: true } : {}),
+            pricesIncludeTax: state.pricesIncludeTax,
             lines,
             ...(issuedAtUtc !== undefined ? { issuedAtUtc } : {}),
             ...(dueAtUtc !== undefined ? { dueAtUtc } : {}),
@@ -505,7 +509,7 @@ export function SalesDocumentForm({
           const res = await window.api.createInvoice({
             customerId: state.customerId,
             currencyCode: state.currencyCode,
-            ...(state.pricesIncludeTax ? { pricesIncludeTax: true } : {}),
+            pricesIncludeTax: state.pricesIncludeTax,
             lines,
             ...(state.salesOrderId ? { salesOrderId: state.salesOrderId } : {}),
             ...(state.salesQuoteId ? { salesQuoteId: state.salesQuoteId } : {}),
@@ -526,7 +530,7 @@ export function SalesDocumentForm({
       if (!savedId) {
         toast?.({
           title: t('sales.form.saveFailed'),
-          description: businessErrorMessage(t, fail ?? {}),
+          description: salesErrorMessage(t, fail ?? {}),
           variant: 'destructive',
         })
         return
@@ -570,7 +574,12 @@ export function SalesDocumentForm({
   }
 
   // ── Derived view data ───────────────────────────────────────────────────
-  const totals = savedTotals ?? linesTotals(state.lines)
+  const amounts = useDocumentAmounts(state.lines, {
+    side: 'sales',
+    currency: state.currencyCode,
+    pricesIncludeTax: state.pricesIncludeTax,
+  })
+  const totals = savedTotals ?? amounts
   const currencies = useMemo(() => currencyOptions(state.currencyCode), [state.currencyCode])
   const orderOptions = useMemo(
     () =>
@@ -578,7 +587,10 @@ export function SalesDocumentForm({
         .filter(
           (o) =>
             o.id === state.salesOrderId ||
-            (o.status === 'confirmed' && (!state.customerId || o.customerId === state.customerId))
+            // An order with delivery notes is invoiced from those, but for its services.
+            (o.status === 'confirmed' &&
+              (!o.progress || o.progress === 'services_left') &&
+              (!state.customerId || o.customerId === state.customerId))
         )
         .map((o) => ({
           value: o.id,
@@ -742,7 +754,8 @@ export function SalesDocumentForm({
                       onChange={(v) => void onOrderPick(v)}
                       placeholder={t('sales.form.orderPlaceholder')}
                       emptyText={t('sales.form.noOrders')}
-                      clearable
+                      clearable={!fromDelivery}
+                      disabled={fromDelivery}
                       testId="sales-form-order"
                     />
                   )}
@@ -813,6 +826,7 @@ export function SalesDocumentForm({
                 onItemCreated={onItemCreated}
                 side="sales"
                 currency={state.currencyCode}
+                pricesIncludeTax={state.pricesIncludeTax}
                 showDescription={!isInvoice}
                 errors={submitted ? lineErrors : undefined}
                 testIdPrefix="sales-form"

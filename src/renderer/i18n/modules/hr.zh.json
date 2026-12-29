@@ -80,6 +80,8 @@
   "hr.err.ATTENDANCE_NOT_FOUND": "此记录已被删除。",
   "nav.leave": "休假",
   "nav.expenses": "费用报销",
+  "payroll.postAsk.title": "发放并记账 {period} 工资？",
+  "payroll.postAsk.body": "将从{account}支付 {amount}。凭证日期为 {date}，即该月最后一天。",
   "hr.tab.approvals": "审批",
   "hr.field.year": "年份",
   "hr.field.status": "状态",

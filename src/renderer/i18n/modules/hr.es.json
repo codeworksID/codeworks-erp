@@ -80,6 +80,8 @@
   "hr.err.ATTENDANCE_NOT_FOUND": "Este registro ya fue eliminado.",
   "nav.leave": "Permisos",
   "nav.expenses": "Gastos",
+  "payroll.postAsk.title": "¿Pagar y contabilizar la nómina {period}?",
+  "payroll.postAsk.body": "Se pagan {amount} desde {account}. El asiento lleva fecha {date}, el último día de ese mes.",
   "hr.tab.approvals": "Aprobaciones",
   "hr.field.year": "Año",
   "hr.field.status": "Estado",

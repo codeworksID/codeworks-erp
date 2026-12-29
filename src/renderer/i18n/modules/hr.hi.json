@@ -80,6 +80,8 @@
   "hr.err.ATTENDANCE_NOT_FOUND": "यह रिकॉर्ड पहले ही हटाया जा चुका है।",
   "nav.leave": "छुट्टी",
   "nav.expenses": "खर्च",
+  "payroll.postAsk.title": "{period} का वेतन भुगतान करके दर्ज करें?",
+  "payroll.postAsk.body": "{account} से {amount} का भुगतान होगा। एंट्री की तारीख {date} होगी, जो उस महीने का आखिरी दिन है।",
   "hr.tab.approvals": "स्वीकृतियाँ",
   "hr.field.year": "साल",
   "hr.field.status": "स्थिति",

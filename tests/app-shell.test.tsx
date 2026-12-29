@@ -22,12 +22,12 @@
 import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import type { ErpApi } from '../src/preload'
 import { ToastRoot } from '../src/renderer/components/ui/toast'
 import { LocaleProvider } from '../src/renderer/i18n/LocaleProvider'
 import { AppShell } from '../src/renderer/layouts/AppShell'
 import { ROUTES, SIDEBAR } from '../src/renderer/router'
 import { ModulesProvider } from '../src/renderer/state/Modules'
+import type { ErpApi } from '../src/shared/erp-api'
 import { LOCALE_NAMES } from '../src/shared/locales'
 
 /** Build a typed ErpApi stub with only the channels the pages touch. */

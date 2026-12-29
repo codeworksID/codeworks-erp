@@ -7,12 +7,12 @@ export default defineConfig({
   resolve: {
     alias: {
       '@shared': path.resolve(__dirname, 'src/shared'),
-      '@main': path.resolve(__dirname, 'src/main'),
       '@renderer': path.resolve(__dirname, 'src/renderer'),
-      '@preload': path.resolve(__dirname, 'src/preload'),
     },
   },
   test: {
+    // Screen tests type and click a lot; a busy machine needs more than 5 s.
+    testTimeout: 20_000,
     environment: 'jsdom',
     setupFiles: ['./tests/setup.ts'],
     include: ['tests/**/*.test.{ts,tsx}', 'src/**/*.test.{ts,tsx}'],

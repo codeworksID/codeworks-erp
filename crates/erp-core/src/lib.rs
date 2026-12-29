@@ -20,9 +20,11 @@ pub mod company_db;
 pub mod construction;
 pub mod crm;
 pub mod db;
+pub mod db_version;
 pub mod delivery;
 pub mod dispatch;
 pub mod einvoice;
+pub mod electron_import;
 pub mod error;
 pub mod expenses;
 pub mod files;
@@ -45,6 +47,7 @@ pub mod notifications;
 pub mod offsite;
 pub mod offsite_channels;
 pub mod onboarding;
+mod order_progress;
 pub mod party_summary;
 pub mod payroll;
 pub mod pepper;
@@ -80,7 +83,7 @@ pub mod users;
 pub mod validate;
 pub mod validation;
 
-pub use dispatch::{ArgonParams, Core, CoreConfig, Sender};
+pub use dispatch::{ArgonParams, Core, CoreConfig, Reply, Sender};
 
 // The bridge writes data ops against the very same rusqlite handle.
 pub use rusqlite;

@@ -95,6 +95,7 @@ fn document_line(line: &Value, index: usize) -> Result<(), String> {
     let line = line
         .as_object()
         .ok_or_else(|| format!("lines[{index}]: not an object"))?;
+    optional_string_len(line, "id", 1, None)?;
     optional_string_len(line, "itemId", 1, None)?;
     require_string_len(line, "description", 0, Some(500))?;
     required_decimal(line, "qty", "positive")?;

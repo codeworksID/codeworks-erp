@@ -21,7 +21,7 @@ type PResult<T> = Result<T, String>;
 
 const SELECT: &str = "r.id, r.customer_id, c.name AS customer_name, r.currency_code, \
      r.lines_json, r.interval, r.next_run_date, r.end_date, r.is_active, r.last_invoice_id, \
-     r.created_at, r.updated_at";
+     r.created_at, r.updated_at, r.prices_include_tax";
 const FROM: &str = "recurring_invoices r LEFT JOIN customers c ON c.id = r.customer_id";
 const MAX_CATCH_UP: usize = 24;
 
@@ -57,6 +57,7 @@ struct Row {
     last_invoice_id: Option<String>,
     created_at: i64,
     updated_at: i64,
+    prices_include_tax: bool,
 }
 
 fn read_row_from(row: &rusqlite::Row<'_>) -> rusqlite::Result<Row> {
@@ -73,6 +74,7 @@ fn read_row_from(row: &rusqlite::Row<'_>) -> rusqlite::Result<Row> {
         last_invoice_id: row.get(9)?,
         created_at: row.get(10)?,
         updated_at: row.get(11)?,
+        prices_include_tax: row.get::<_, i64>(12)? == 1,
     })
 }
 
@@ -84,7 +86,7 @@ fn parse_lines(json_text: &str) -> Value {
 }
 
 fn to_shape(row: &Row) -> Value {
-    json!({
+    let mut shape = json!({
         "id": row.id,
         "customerId": row.customer_id,
         "customerName": row.customer_name,
@@ -97,7 +99,12 @@ fn to_shape(row: &Row) -> Value {
         "lastInvoiceId": row.last_invoice_id,
         "createdAt": row.created_at,
         "updatedAt": row.updated_at,
-    })
+    });
+    // Like the other documents: the key is there only when it is true.
+    if row.prices_include_tax {
+        shape["pricesIncludeTax"] = Value::Bool(true);
+    }
+    shape
 }
 
 fn read_row(conn: &Connection, id: &str) -> PResult<Option<Row>> {
@@ -177,6 +184,7 @@ fn validate_template(
     conn: &Connection,
     currency_code: &str,
     lines: &Value,
+    prices_include_tax: bool,
     interval: &str,
     next_run_date: &str,
     end_date: Option<&str>,
@@ -216,7 +224,9 @@ fn validate_template(
             tax_key: None,
         });
     }
-    let options = commerce::tax_options(&region::base_currency(conn), region::tax_rounding(conn));
+    let mut options =
+        commerce::tax_options(&region::base_currency(conn), region::tax_rounding(conn));
+    options.prices_include_tax = prices_include_tax;
     commerce::compute_document_totals_with(currency_code, &taxable, &options)
         .map_err(|error| error.to_string())?;
     assert_date(next_run_date, "next_run_date")?;
@@ -252,6 +262,7 @@ fn create_recurring(
     let next_run_date = opt_text(payload, "nextRunDate").unwrap_or_default();
     let end_date = opt_text(payload, "endDate");
     let is_active = opt_bool(payload, "isActive").unwrap_or(true);
+    let prices_include_tax = opt_bool(payload, "pricesIncludeTax").unwrap_or(false);
 
     let transaction = conn
         .unchecked_transaction()
@@ -261,6 +272,7 @@ fn create_recurring(
         &transaction,
         &currency_code,
         &lines,
+        prices_include_tax,
         &interval,
         &next_run_date,
         end_date.as_deref(),
@@ -269,8 +281,9 @@ fn create_recurring(
         .execute(
             "INSERT INTO recurring_invoices \
              (id, customer_id, currency_code, lines_json, interval, next_run_date, end_date, \
-              is_active, last_invoice_id, created_by_user_id, created_at, updated_at) \
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?)",
+              is_active, prices_include_tax, last_invoice_id, created_by_user_id, created_at, \
+              updated_at) \
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?)",
             params![
                 id,
                 customer_id,
@@ -280,6 +293,7 @@ fn create_recurring(
                 next_run_date,
                 end_date,
                 if is_active { 1 } else { 0 },
+                if prices_include_tax { 1 } else { 0 },
                 actor,
                 now,
                 now
@@ -336,11 +350,14 @@ fn update_recurring(
         Some(value) => value,
         None => before.is_active == 1,
     };
+    let prices_include_tax =
+        opt_bool(payload, "pricesIncludeTax").unwrap_or(before.prices_include_tax);
     validate_customer(conn, &customer_id)?;
     validate_template(
         conn,
         &currency_code,
         &lines,
+        prices_include_tax,
         &interval,
         &next_run_date,
         end_date.as_deref(),
@@ -348,7 +365,8 @@ fn update_recurring(
     let changed = conn
         .execute(
             "UPDATE recurring_invoices SET customer_id = ?, currency_code = ?, lines_json = ?, \
-             interval = ?, next_run_date = ?, end_date = ?, is_active = ?, updated_at = ? \
+             interval = ?, next_run_date = ?, end_date = ?, is_active = ?, \
+             prices_include_tax = ?, updated_at = ? \
              WHERE id = ? AND updated_at = ?",
             params![
                 customer_id,
@@ -358,6 +376,7 @@ fn update_recurring(
                 next_run_date,
                 end_date,
                 if is_active { 1 } else { 0 },
+                if prices_include_tax { 1 } else { 0 },
                 now,
                 id,
                 before.updated_at
@@ -515,6 +534,15 @@ pub(crate) fn run_due(
                             if let Some(tax_rate) = line.get("taxRate") {
                                 mapped.insert("taxRate".to_string(), tax_rate.clone());
                             }
+                            let code = commerce::carried_tax_code(
+                                &transaction,
+                                line.get("taxCodeId").and_then(Value::as_str),
+                                line.get("taxRate").and_then(Value::as_str).unwrap_or("0"),
+                                "sales",
+                            );
+                            if let Some(code) = code {
+                                mapped.insert("taxCodeId".to_string(), Value::String(code));
+                            }
                             Value::Object(mapped)
                         })
                         .collect()
@@ -525,6 +553,7 @@ pub(crate) fn run_due(
                 "customerId": row.customer_id,
                 "currencyCode": row.currency_code,
                 "lines": invoice_lines,
+                "pricesIncludeTax": row.prices_include_tax,
                 "issuedAtUtc": issued_at,
                 "createdByUserId": null,
             });
@@ -698,5 +727,35 @@ mod run_due_transaction {
             .expect("schedule");
         assert_eq!(next, "2027-01-31");
         assert_eq!(last, None);
+    }
+}
+
+/// Ported from `tests/b1-purchasing-recurring-search.test.ts`.
+#[cfg(test)]
+mod tests {
+    use super::advance_date;
+
+    fn next(date: &str, interval: &str) -> String {
+        advance_date(date, interval).expect("valid date")
+    }
+
+    #[test]
+    fn monthly_keeps_the_day_and_clamps_to_the_month_end() {
+        assert_eq!(next("2026-01-31", "monthly"), "2026-02-28");
+        assert_eq!(next("2028-01-31", "monthly"), "2028-02-29");
+        assert_eq!(next("2026-10-31", "monthly"), "2026-11-30");
+    }
+
+    #[test]
+    fn december_rolls_over_to_january_of_the_next_year() {
+        assert_eq!(next("2026-12-15", "monthly"), "2027-01-15");
+        assert_eq!(next("2026-12-31", "monthly"), "2027-01-31");
+        assert_eq!(next("2026-11-30", "monthly"), "2026-12-30");
+        assert_eq!(next("2026-12-28", "weekly"), "2027-01-04");
+    }
+
+    #[test]
+    fn weekly_adds_seven_days() {
+        assert_eq!(next("2026-02-25", "weekly"), "2026-03-04");
     }
 }

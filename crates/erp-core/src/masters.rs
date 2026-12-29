@@ -17,7 +17,7 @@ use serde_json::{json, Value};
 use crate::audit::{self, Entry};
 use crate::error::CoreError;
 use crate::jsfmt::js_trim;
-use crate::{guard, sequences, validate, Core};
+use crate::{guard, party_summary, sequences, validate, Core};
 
 const CUSTOMER_COLUMNS: &str = "id, code, name, email, phone, address, default_currency, tax_id, \
      payment_terms_days, tax_id_type, tax_country, nitku, ppn_collector, created_at, updated_at";
@@ -53,6 +53,12 @@ fn text<'a>(payload: &'a Value, key: &str) -> Option<&'a str> {
 
 fn field_str<'a>(payload: &'a Value, key: &str) -> &'a str {
     text(payload, key).unwrap_or_default()
+}
+
+/// `taxId` as carried by the request: absent, blank (no number), or a value.
+/// Blank becomes NULL: the column is unique, so two '' would clash.
+fn requested_tax_id(payload: &Value) -> Option<Option<String>> {
+    text(payload, "taxId").map(|value| (!js_trim(value).is_empty()).then(|| value.to_string()))
 }
 
 /// `paymentTermsDays` as carried by the request: absent, null, or an integer.
@@ -394,12 +400,15 @@ fn supplier_envelope(result: Result<Value, String>) -> Value {
     }
 }
 
-/// Soft delete only ever refuses with not-found; anything else is internal.
+/// Soft delete refuses with not-found or an open balance; the rest is internal.
 fn delete_customer_envelope(result: Result<Value, String>) -> Value {
     match result {
         Ok(value) => value,
         Err(message) if message.to_lowercase().contains("customer_not_found") => {
             refused("MASTERS_CUSTOMER_NOT_FOUND", message)
+        }
+        Err(message) if message.contains("customer_has_balance") => {
+            refused("MASTERS_HAS_BALANCE", message)
         }
         Err(message) => guard::internal_error(&message),
     }
@@ -410,6 +419,9 @@ fn delete_supplier_envelope(result: Result<Value, String>) -> Value {
         Ok(value) => value,
         Err(message) if message.to_lowercase().contains("supplier_not_found") => {
             refused("MASTERS_SUPPLIER_NOT_FOUND", message)
+        }
+        Err(message) if message.contains("supplier_has_balance") => {
+            refused("MASTERS_HAS_BALANCE", message)
         }
         Err(message) => guard::internal_error(&message),
     }
@@ -502,7 +514,7 @@ pub(crate) fn create_customer_in_tx(
     let default_currency = text(payload, "defaultCurrency")
         .map(str::to_string)
         .unwrap_or_else(|| crate::region::base_currency(conn));
-    let tax_id = text(payload, "taxId").map(str::to_string);
+    let tax_id = requested_tax_id(payload).flatten();
     let requested_code = js_trim(field_str(payload, "code")).to_string();
 
     let code = if requested_code.is_empty() {
@@ -595,9 +607,7 @@ fn update_customer(
     let default_currency = text(payload, "defaultCurrency")
         .map(str::to_string)
         .unwrap_or_else(|| before.default_currency.clone());
-    let tax_id = text(payload, "taxId")
-        .map(str::to_string)
-        .or_else(|| before.tax_id.clone());
+    let tax_id = requested_tax_id(payload).unwrap_or_else(|| before.tax_id.clone());
     let terms = match requested_terms(payload) {
         None => before.payment_terms_days,
         Some(value) => normalize_terms(value)?,
@@ -672,6 +682,11 @@ fn soft_delete_customer(
         .map_err(|error| sqlite_message(&error))?
         .ok_or_else(|| format!("customer_not_found: {id}"))?;
     let now = core.now();
+    if party_summary::has_balance(&core.conn, true, id, now)
+        .map_err(|error| core_message(&error))?
+    {
+        return Err(format!("customer_has_balance: {id}"));
+    }
     core.conn
         .execute(
             "UPDATE customers SET deleted_at = ?, updated_at = ? WHERE id = ?",
@@ -730,7 +745,7 @@ pub(crate) fn create_supplier_in_tx(
     let default_currency = text(payload, "defaultCurrency")
         .map(str::to_string)
         .unwrap_or_else(|| crate::region::base_currency(conn));
-    let tax_id = text(payload, "taxId").map(str::to_string);
+    let tax_id = requested_tax_id(payload).flatten();
     let requested_code = js_trim(field_str(payload, "code")).to_string();
 
     let code = if requested_code.is_empty() {
@@ -818,9 +833,7 @@ fn update_supplier(
     let default_currency = text(payload, "defaultCurrency")
         .map(str::to_string)
         .unwrap_or_else(|| before.default_currency.clone());
-    let tax_id = text(payload, "taxId")
-        .map(str::to_string)
-        .or_else(|| before.tax_id.clone());
+    let tax_id = requested_tax_id(payload).unwrap_or_else(|| before.tax_id.clone());
     let terms = match requested_terms(payload) {
         None => before.payment_terms_days,
         Some(value) => normalize_terms(value)?,
@@ -880,6 +893,11 @@ fn soft_delete_supplier(
         .map_err(|error| sqlite_message(&error))?
         .ok_or_else(|| format!("supplier_not_found: {id}"))?;
     let now = core.now();
+    if party_summary::has_balance(&core.conn, false, id, now)
+        .map_err(|error| core_message(&error))?
+    {
+        return Err(format!("supplier_has_balance: {id}"));
+    }
     core.conn
         .execute(
             "UPDATE suppliers SET deleted_at = ?, updated_at = ? WHERE id = ?",

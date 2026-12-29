@@ -184,6 +184,7 @@ describe('PurchasingPage — PO form', () => {
         supplierId: 'sup-1',
         currencyCode: 'IDR',
         issuedAtUtc: expectedIssuedAtUtc,
+        pricesIncludeTax: false,
         lines: [
           { itemId: 'item-1', description: 'Widget', qty: '5', unitPrice: '1500', taxRate: '11' },
         ],

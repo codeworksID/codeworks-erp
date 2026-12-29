@@ -169,10 +169,6 @@ fn plan_for(entity: &str) -> Option<Plan> {
     Some(plan)
 }
 
-fn is_restorable(entity: &str) -> bool {
-    SOURCES.iter().any(|source| source.entity == entity)
-}
-
 /// The message of a refusal, as `err.message` prints it in TypeScript.
 fn error_message(error: &CoreError) -> String {
     match error {
@@ -316,18 +312,37 @@ fn query_source(conn: &Connection, source: &Source) -> Result<Vec<RawDeletedRow>
     Ok(out)
 }
 
-fn query_audit_only(conn: &Connection) -> Result<Vec<RawDeletedRow>, CoreError> {
-    let mut statement = conn.prepare(
+/// How many history-only deletions the page gets, newest first.
+const HISTORY_LIMIT: usize = 500;
+
+/// Deletions that only the audit log remembers, and whether older ones were
+/// left out. Restorable kinds are listed from their own table instead, except
+/// purchase orders whose row is gone (hard-deleted before 0010).
+fn query_audit_only(
+    conn: &Connection,
+    filter: Option<&str>,
+) -> Result<(Vec<RawDeletedRow>, bool), CoreError> {
+    let restorable = SOURCES
+        .iter()
+        .map(|source| format!("'{}'", source.entity))
+        .collect::<Vec<_>>()
+        .join(", ");
+    let mut statement = conn.prepare(&format!(
         "SELECT a.entity_id AS id, a.entity AS entity, a.entity_id AS code,
                 NULL AS name, a.ts_utc AS deletedAt,
                 u.username AS deletedBy, a.before_json AS beforeJson
            FROM audit_log a
            LEFT JOIN users u ON u.id = a.actor_user_id
           WHERE a.action = 'delete'
+            AND (a.entity NOT IN ({restorable})
+                 OR (a.entity = 'purchase_order'
+                     AND NOT EXISTS (SELECT 1 FROM purchase_orders p WHERE p.id = a.entity_id)))
+            AND (?1 = '' OR a.entity = ?1)
           ORDER BY a.ts_utc DESC
-          LIMIT 500",
-    )?;
-    let rows = statement.query_map([], |row| {
+          LIMIT {}",
+        HISTORY_LIMIT + 1
+    ))?;
+    let rows = statement.query_map([filter.unwrap_or_default()], |row| {
         Ok(RawDeletedRow {
             id: row.get(0)?,
             entity: row.get(1)?,
@@ -342,14 +357,16 @@ fn query_audit_only(conn: &Connection) -> Result<Vec<RawDeletedRow>, CoreError> 
     for row in rows {
         out.push(row?);
     }
-    Ok(out)
+    let older_left_out = out.len() > HISTORY_LIMIT;
+    out.truncate(HISTORY_LIMIT);
+    Ok((out, older_left_out))
 }
 
 fn list_deleted(
     conn: &Connection,
     now: i64,
     filter: Option<&str>,
-) -> Result<Vec<Value>, CoreError> {
+) -> Result<(Vec<Value>, bool), CoreError> {
     let mut results: Vec<(i64, Value)> = Vec::new();
     let mut seen: HashSet<String> = HashSet::new();
 
@@ -386,29 +403,10 @@ fn list_deleted(
 
     // Audit-only deletions for entities without a soft-delete table. A
     // restored row must not reappear from its old audit row.
-    if let Ok(rows) = query_audit_only(conn) {
+    let mut older_left_out = false;
+    if let Ok((rows, more)) = query_audit_only(conn, filter) {
+        older_left_out = more;
         for row in rows {
-            if is_restorable(&row.entity) {
-                // Pre-0010 hard-deleted POs: the row is gone, show as history.
-                if row.entity != "purchase_order" {
-                    continue;
-                }
-                let exists: Option<i64> = conn
-                    .query_row(
-                        "SELECT 1 FROM purchase_orders WHERE id = ?",
-                        params![row.id],
-                        |row| row.get(0),
-                    )
-                    .optional()?;
-                if exists.is_some() {
-                    continue;
-                }
-            }
-            if let Some(entity) = filter {
-                if !entity.is_empty() && entity != row.entity {
-                    continue;
-                }
-            }
             let key = format!("{}:{}", row.entity, row.id);
             if !seen.insert(key) {
                 continue;
@@ -427,7 +425,10 @@ fn list_deleted(
     }
 
     results.sort_by(|left, right| right.0.cmp(&left.0));
-    Ok(results.into_iter().map(|(_, item)| item).collect())
+    Ok((
+        results.into_iter().map(|(_, item)| item).collect(),
+        older_left_out,
+    ))
 }
 
 fn assert_no_live_duplicate(
@@ -505,6 +506,9 @@ fn restore(
     if let Some(column) = plan.unique_column {
         assert_no_live_duplicate(&core.conn, plan.table, column, id, &before)?;
     }
+    if entity == "item" {
+        assert_no_live_duplicate(&core.conn, "items", "barcode", id, &before)?;
+    }
     match entity {
         "sales_invoice" | "sales_quote" | "sales_order" => {
             assert_party_live(&core.conn, "customers", before.get("customer_id"))?
@@ -578,7 +582,8 @@ pub(crate) fn handle(
         "trash:list" => {
             let filter = payload.get("entity").and_then(Value::as_str);
             match list_deleted(&core.conn, core.now(), filter) {
-                Ok(items) => json!({ "ok": true, "items": items }),
+                Ok((items, false)) => json!({ "ok": true, "items": items }),
+                Ok((items, true)) => json!({ "ok": true, "items": items, "olderLeftOut": true }),
                 Err(error) => json!({ "ok": false, "error": error_message(&error) }),
             }
         }
@@ -597,5 +602,42 @@ pub(crate) fn handle(
             }
         }
         _ => guard::handler_not_implemented(channel),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::Path;
+
+    use super::*;
+    use crate::db;
+
+    fn delete_row(conn: &Connection, entity: &str, n: i64) {
+        conn.execute(
+            "INSERT INTO audit_log (id, entity, entity_id, action, ts_utc) VALUES (?1, ?2, ?1, 'delete', ?3)",
+            params![format!("{entity}-{n}"), entity, n],
+        )
+        .expect("audit row");
+    }
+
+    #[test]
+    fn history_stops_at_the_limit_and_says_so() {
+        let mut conn = db::open(":memory:").expect("open");
+        let migrations = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../drizzle");
+        db::migrate(&mut conn, &migrations).expect("migrate");
+        for n in 0..HISTORY_LIMIT as i64 {
+            delete_row(&conn, "warehouse", n);
+        }
+        // Restorable kinds come from their own table and use up no room here.
+        for n in 1000..1600 {
+            delete_row(&conn, "customer", n);
+        }
+        let (items, older_left_out) = list_deleted(&conn, 5000, None).expect("list");
+        assert_eq!((items.len(), older_left_out), (HISTORY_LIMIT, false));
+
+        delete_row(&conn, "warehouse", 2000);
+        let (items, older_left_out) = list_deleted(&conn, 5000, None).expect("list");
+        assert_eq!((items.len(), older_left_out), (HISTORY_LIMIT, true));
+        assert_eq!(items[0]["id"], "warehouse-2000");
     }
 }

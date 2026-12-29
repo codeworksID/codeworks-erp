@@ -80,6 +80,8 @@
   "hr.err.ATTENDANCE_NOT_FOUND": "This record was already deleted.",
   "nav.leave": "Leave",
   "nav.expenses": "Expenses",
+  "payroll.postAsk.title": "Pay and book payroll {period}?",
+  "payroll.postAsk.body": "{amount} is paid from {account}. The entry is dated {date}, the last day of that month.",
   "hr.tab.approvals": "Approvals",
   "hr.field.year": "Year",
   "hr.field.status": "Status",

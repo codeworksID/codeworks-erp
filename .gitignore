@@ -61,12 +61,6 @@ coverage/
 # Drizzle migration working directory
 drizzle/seed-templates/
 
-# drizzle-kit migrate dev target (committed drizzle.config.ts points here)
-dev.db
-dev.db-journal
-dev.db-wal
-dev.db-shm
-
 # Operating System Files
 .DS_Store
 Thumbs.db
@@ -97,5 +91,3 @@ keys/
 
 # GitHub Actions local log folder (the GH CLI dumps job logs here)
 [0-9]_*.txt
-# electron-builder build-time env (publisher / update feed)
-electron-builder.env

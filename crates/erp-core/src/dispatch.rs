@@ -5,6 +5,7 @@ use std::path::PathBuf;
 use rusqlite::{params, Connection};
 use serde_json::{json, Value};
 
+use crate::backup::job::BackupJob;
 use crate::company_db::{OpenCompanies, HOME_COMPANY_ID};
 use crate::error::CoreError;
 use crate::host::{Host, NoHost};
@@ -58,7 +59,7 @@ pub struct CoreConfig {
 }
 
 /// Channels that have a Rust dispatch arm, in `channels.json` order.
-const PORTED: [&str; 415] = [
+const PORTED: [&str; 418] = [
     "accounting:closePeriod",
     "accounting:createAccount",
     "accounting:deactivateAccount",
@@ -96,11 +97,14 @@ const PORTED: [&str; 415] = [
     "audit:list",
     "auth:autoLogin",
     "auth:createInitialAdmin",
+    "auth:createRecoveryCode",
     "auth:getMode",
+    "auth:getRecoveryStatus",
     "auth:lock",
     "auth:login",
     "auth:logout",
     "auth:needsSetup",
+    "auth:resetWithRecoveryCode",
     "auth:validateSession",
     "backup:createNow",
     "backup:list",
@@ -495,6 +499,16 @@ pub struct Core {
     pub(crate) data_dir: Option<PathBuf>,
     pub(crate) host: Box<dyn Host>,
     pub(crate) picked_backup_file: Option<PathBuf>,
+    /// Set by a handler whose answer needs a long backup first.
+    handed_over: Option<Box<BackupJob>>,
+}
+
+/// What a call came to.
+pub enum Reply {
+    Now(Value),
+    /// The answer takes a backup: let go of the core, [`BackupJob::run`] it,
+    /// then ask [`Core::finish_backup`].
+    AfterBackup(Box<BackupJob>),
 }
 
 impl Core {
@@ -515,6 +529,7 @@ impl Core {
             data_dir: None,
             host: Box::new(NoHost),
             picked_backup_file: None,
+            handed_over: None,
         })
     }
 
@@ -528,9 +543,36 @@ impl Core {
         self.sessions.reset();
     }
 
-    /// Run one channel call behind the gate. Always returns an envelope and
-    /// never panics.
+    /// Run one channel call behind the gate and wait for whatever it takes.
+    /// Always returns an envelope and never panics.
     pub fn invoke(&mut self, sender: &Sender, channel: &str, payload: Value) -> Value {
+        match self.start(sender, channel, payload) {
+            Reply::Now(answer) => answer,
+            Reply::AfterBackup(backup) => {
+                let done = backup.run();
+                self.finish_backup(done)
+            }
+        }
+    }
+
+    /// Run one channel call behind the gate, except for the long part of a
+    /// backup, which the caller does without holding the core.
+    pub fn start(&mut self, sender: &Sender, channel: &str, payload: Value) -> Reply {
+        self.handed_over = None;
+        let answer = self.answer(sender, channel, payload);
+        match self.handed_over.take() {
+            Some(backup) => Reply::AfterBackup(backup),
+            None => Reply::Now(answer),
+        }
+    }
+
+    /// For a handler: the answer follows once `backup` has run.
+    pub(crate) fn hand_over(&mut self, backup: BackupJob) -> Value {
+        self.handed_over = Some(Box::new(backup));
+        Value::Null
+    }
+
+    fn answer(&mut self, sender: &Sender, channel: &str, payload: Value) -> Value {
         // 1-2. Caller identity is checked before the channel name.
         if !sender.trusted {
             return guard::untrusted_sender(channel);
@@ -598,6 +640,9 @@ impl Core {
             | "auth:needsSetup"
             | "auth:createInitialAdmin"
             | "auth:getMode"
+            | "auth:getRecoveryStatus"
+            | "auth:createRecoveryCode"
+            | "auth:resetWithRecoveryCode"
             | "auth:autoLogin" => {
                 auth::handle(self, sender, channel, &payload, ctx_actor.as_deref())
             }

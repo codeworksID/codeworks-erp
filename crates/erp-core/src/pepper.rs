@@ -127,15 +127,28 @@ fn sealed_content(sealed: &[u8]) -> Vec<u8> {
     content
 }
 
-/// Write `D` + `sealed` to a temporary file, then rename over the pepper file.
+/// Put the pepper of a restored backup in place. It is plain text until the
+/// next start seals it for this PC.
+pub fn write_install_pepper(dir: &Path, pepper: &str) -> Result<(), CoreError> {
+    parse_pepper(&plain_content(pepper))?;
+    replace(&dir.join(PEPPER_FILE_NAME), &plain_content(pepper))
+}
+
+/// Write `D` + `sealed` over the pepper file.
 fn write_sealed(path: &Path, sealed: &[u8]) -> Result<(), CoreError> {
+    replace(path, &sealed_content(sealed))
+}
+
+/// Write to a temporary file, then rename: the old content or the new one,
+/// never half of either.
+fn replace(path: &Path, content: &[u8]) -> Result<(), CoreError> {
     let mut tmp = path.as_os_str().to_owned();
     tmp.push(".tmp");
     let tmp = std::path::PathBuf::from(tmp);
     // A previous migration may have been interrupted between writing the
     // temporary file and renaming it; drop the leftover and start clean.
     let _ = fs::remove_file(&tmp);
-    if let Err(error) = write_private(&tmp, &sealed_content(sealed)) {
+    if let Err(error) = write_private(&tmp, content) {
         let _ = fs::remove_file(&tmp);
         return Err(error);
     }
@@ -174,7 +187,8 @@ fn write_private(path: &Path, content: &[u8]) -> Result<(), CoreError> {
             .mode(0o600)
             .open(path)?;
         file.write_all(content)?;
-        file.flush()?;
+        // On the disk before anything relies on it: without it nobody signs in.
+        file.sync_all()?;
         Ok(())
     }
     #[cfg(not(unix))]
@@ -184,7 +198,8 @@ fn write_private(path: &Path, content: &[u8]) -> Result<(), CoreError> {
             .create_new(true)
             .open(path)?;
         file.write_all(content)?;
-        file.flush()?;
+        // On the disk before anything relies on it: without it nobody signs in.
+        file.sync_all()?;
         Ok(())
     }
 }

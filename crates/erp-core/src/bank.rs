@@ -19,7 +19,7 @@ use crate::audit::{self, Entry};
 use crate::error::CoreError;
 use crate::jsfmt::{js_trim, parse_decimal, to_fixed};
 use crate::money::money;
-use crate::{guard, Core};
+use crate::{guard, localtime, Core};
 
 /// Decimal places every statement amount is stored at.
 const MONEY_DP: u32 = 4;
@@ -31,12 +31,19 @@ const AUTO_MATCH_WINDOW_DAYS: i64 = 5;
 const MAX_SAFE_INTEGER: i64 = 9_007_199_254_740_991;
 
 /// `(debit - credit)` per cash account, read as a JS number.
+/// The balance is as of the bound moment, like the chart of accounts.
 const CASH_ACCOUNT_SELECT: &str = "
   SELECT c.account_id, a.code, a.name, c.kind, c.bank_name, c.account_number, a.is_active,
     (SELECT SUM(CAST(l.debit AS REAL) - CAST(l.credit AS REAL))
        FROM journal_entry_lines l JOIN journal_entries e ON e.id = l.journal_entry_id
-      WHERE l.account_id = c.account_id AND e.deleted_at IS NULL) AS balance
+      WHERE l.account_id = c.account_id AND e.deleted_at IS NULL AND e.ts_utc <= ?) AS balance
   FROM cash_accounts c JOIN chart_of_accounts a ON a.id = c.account_id";
+
+/// Ledger balance of one account up to a moment.
+const BOOK_BALANCE: &str = "
+  SELECT SUM(CAST(l.debit AS REAL) - CAST(l.credit AS REAL))
+    FROM journal_entry_lines l JOIN journal_entries e ON e.id = l.journal_entry_id
+   WHERE l.account_id = ? AND e.deleted_at IS NULL AND e.ts_utc <= ?";
 
 /// The typed bank refusals; Display is the TypeScript message verbatim.
 #[derive(Debug)]
@@ -214,6 +221,7 @@ pub(crate) fn list_cash_accounts(
     include_inactive: bool,
 ) -> Result<Value, Failure> {
     ensure_cash_accounts(conn, now)?;
+    let as_of = localtime::day_end(now);
     let where_clause = if include_inactive {
         ""
     } else {
@@ -221,24 +229,41 @@ pub(crate) fn list_cash_accounts(
     };
     let sql = format!("{CASH_ACCOUNT_SELECT} {where_clause} ORDER BY a.code ASC");
     let mut statement = conn.prepare(&sql)?;
-    let rows = statement.query_map([], read_cash_row)?;
+    let rows = statement.query_map([as_of], read_cash_row)?;
     let mut accounts = Vec::new();
     for row in rows {
         accounts.push(to_cash_account(&row?)?);
     }
-    Ok(json!({ "ok": true, "accounts": accounts }))
+    Ok(json!({ "ok": true, "asOf": as_of, "accounts": accounts }))
 }
 
 fn get_cash_account(conn: &Connection, now: i64, account_id: &str) -> Result<Value, Failure> {
     ensure_cash_accounts(conn, now)?;
     let sql = format!("{CASH_ACCOUNT_SELECT} WHERE c.account_id = ?");
     let row = conn
-        .query_row(&sql, params![account_id], read_cash_row)
+        .query_row(
+            &sql,
+            params![localtime::day_end(now), account_id],
+            read_cash_row,
+        )
         .optional()?;
     match row {
         Some(row) => to_cash_account(&row),
         None => Err(BankError::NotFound(format!("cash_account_not_found: {account_id}")).into()),
     }
+}
+
+/// Whether the account holds money today or once its later-dated entries are
+/// counted too.
+fn holds_money(conn: &Connection, now: i64, account_id: &str) -> Result<bool, Failure> {
+    let balance_at = |as_of: i64| -> Result<Decimal, Failure> {
+        let balance: Option<f64> = conn
+            .query_row(BOOK_BALANCE, params![account_id, as_of], |row| row.get(0))
+            .optional()?
+            .flatten();
+        real_sum_to_decimal(balance)
+    };
+    Ok(!balance_at(localtime::day_end(now))?.is_zero() || !balance_at(i64::MAX)?.is_zero())
 }
 
 /// Next free code in 1101..1199 for a new cash / bank account.
@@ -375,15 +400,8 @@ fn update_cash_account(
         return Err(BankError::InvalidInput("name_required".to_string()).into());
     };
     let is_active = payload.get("isActive").and_then(Value::as_bool);
-    if is_active == Some(false) {
-        let balance = before
-            .get("balance")
-            .and_then(Value::as_str)
-            .and_then(|text| parse_decimal(text).ok())
-            .unwrap_or_default();
-        if !balance.is_zero() {
-            return Err(BankError::Conflict("cash_account_has_balance".to_string()).into());
-        }
+    if is_active == Some(false) && holds_money(conn, now, account_id)? {
+        return Err(BankError::Conflict("cash_account_has_balance".to_string()).into());
     }
     let bank_name = match payload.get("bankName") {
         None => Ok(before_bank_name.map(str::to_string)),
@@ -521,12 +539,13 @@ fn import_statement(
         let exists = transaction
             .query_row(
                 "SELECT 1 FROM bank_statement_lines
-                 WHERE account_id = ? AND tx_date = ? AND amount = ?
+                 WHERE account_id = ? AND tx_date >= ? AND tx_date <= ? AND amount = ?
                    AND description = ? AND coalesce(reference, '') = coalesce(?, '')
                  LIMIT 1",
                 params![
                     account_id,
-                    row.date,
+                    localtime::day_start(row.date),
+                    localtime::day_end(row.date),
                     row.amount,
                     row.description,
                     row.reference
@@ -604,15 +623,14 @@ fn list_statement_lines(conn: &Connection, now: i64, payload: &Value) -> Result<
     let (from, to) = range(payload);
     let mut statement = conn.prepare(
         "SELECT s.id, s.account_id, s.tx_date, s.description, s.reference, s.amount,
-                s.journal_line_id, e.memo AS matched_memo, e.ts_utc AS matched_date
+                s.journal_line_id, e.memo AS matched_memo, e.ts_utc AS matched_date, s.rowid
          FROM bank_statement_lines s
          LEFT JOIN journal_entry_lines l ON l.id = s.journal_line_id
          LEFT JOIN journal_entries e ON e.id = l.journal_entry_id
-         WHERE s.account_id = ? AND s.tx_date >= ? AND s.tx_date <= ?
-         ORDER BY s.tx_date ASC, s.rowid ASC",
+         WHERE s.account_id = ? AND s.tx_date >= ? AND s.tx_date <= ?",
     )?;
     let rows = statement.query_map(params![account_id, from, to], |row| {
-        Ok(json!({
+        let line = json!({
             "id": row.get::<_, String>(0)?,
             "accountId": row.get::<_, String>(1)?,
             "txDate": row.get::<_, i64>(2)?,
@@ -622,12 +640,10 @@ fn list_statement_lines(conn: &Connection, now: i64, payload: &Value) -> Result<
             "journalLineId": row.get::<_, Option<String>>(6)?,
             "matchedMemo": row.get::<_, Option<String>>(7)?,
             "matchedDate": row.get::<_, Option<i64>>(8)?,
-        }))
+        });
+        Ok((row.get(2)?, row.get(9)?, line))
     })?;
-    let mut lines = Vec::new();
-    for row in rows {
-        lines.push(row?);
-    }
+    let lines = localtime::oldest_day_first(rows.collect::<rusqlite::Result<Vec<_>>>()?);
     Ok(json!({ "ok": true, "lines": lines }))
 }
 
@@ -640,7 +656,7 @@ fn list_book_lines(conn: &Connection, now: i64, payload: &Value) -> Result<Value
     let (from, to) = range(payload);
     let mut statement = conn.prepare(
         "SELECT l.id AS line_id, e.id AS entry_id, e.ts_utc, e.memo, e.ref_type, e.ref_id,
-                l.debit, l.credit, s.id AS statement_line_id
+                l.debit, l.credit, s.id AS statement_line_id, l.rowid
          FROM journal_entry_lines l
          JOIN journal_entries e ON e.id = l.journal_entry_id
          LEFT JOIN bank_statement_lines s ON s.journal_line_id = l.id
@@ -649,13 +665,12 @@ fn list_book_lines(conn: &Connection, now: i64, payload: &Value) -> Result<Value
            AND NOT (e.ref_type IS NOT NULL AND e.ref_type LIKE '%\\_void' ESCAPE '\\')
            AND NOT EXISTS (
              SELECT 1 FROM journal_entries v
-             WHERE v.ref_type = e.ref_type || '_void' AND v.ref_id = e.ref_id AND v.deleted_at IS NULL)
-         ORDER BY e.ts_utc ASC, l.rowid ASC",
+             WHERE v.ref_type = e.ref_type || '_void' AND v.ref_id = e.ref_id AND v.deleted_at IS NULL)",
     )?;
     let rows = statement.query_map(params![account_id, from, to], |row| {
         let debit: String = row.get(6)?;
         let credit: String = row.get(7)?;
-        Ok((
+        let line = (
             json!({
                 "journalLineId": row.get::<_, String>(0)?,
                 "journalEntryId": row.get::<_, String>(1)?,
@@ -667,11 +682,13 @@ fn list_book_lines(conn: &Connection, now: i64, payload: &Value) -> Result<Value
             }),
             debit,
             credit,
-        ))
+        );
+        Ok((row.get(2)?, row.get(9)?, line))
     })?;
     let mut lines = Vec::new();
-    for row in rows {
-        let (mut shape, debit, credit) = row?;
+    for (mut shape, debit, credit) in
+        localtime::oldest_day_first(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+    {
         let debit = parse_decimal(&debit).map_err(|error| Failure::Internal(error.to_string()))?;
         let credit =
             parse_decimal(&credit).map_err(|error| Failure::Internal(error.to_string()))?;
@@ -805,7 +822,6 @@ fn auto_match(conn: &Connection, now: i64, payload: &Value) -> Result<Value, Fai
         .and_then(Value::as_str)
         .unwrap_or_default();
     require_reconcilable(conn, now, account_id)?;
-    let window = AUTO_MATCH_WINDOW_DAYS * 86_400;
     let statement_value = list_statement_lines(conn, now, &json!({ "accountId": account_id }))?;
     let statement: Vec<Value> = statement_value
         .get("lines")
@@ -836,11 +852,12 @@ fn auto_match(conn: &Connection, now: i64, payload: &Value) -> Result<Value, Fai
                 .and_then(Value::as_str)
                 .and_then(|text| parse_decimal(text).ok())
                 .unwrap_or_default();
-            let ts = line
-                .get("tsUtc")
-                .and_then(Value::as_i64)
-                .unwrap_or_default();
-            (id, amount, ts)
+            let day = localtime::day_number(
+                line.get("tsUtc")
+                    .and_then(Value::as_i64)
+                    .unwrap_or_default(),
+            );
+            (id, amount, day)
         })
         .collect();
 
@@ -855,18 +872,19 @@ fn auto_match(conn: &Connection, now: i64, payload: &Value) -> Result<Value, Fai
             .and_then(Value::as_str)
             .and_then(|text| parse_decimal(text).ok())
             .unwrap_or_default();
-        let tx_date = row
-            .get("txDate")
-            .and_then(Value::as_i64)
-            .unwrap_or_default();
+        let tx_day = localtime::day_number(
+            row.get("txDate")
+                .and_then(Value::as_i64)
+                .unwrap_or_default(),
+        );
         let mut candidates: Vec<(&str, i64)> = free_amounts
             .iter()
-            .filter(|(id, free_amount, ts)| {
+            .filter(|(id, free_amount, day)| {
                 !taken.iter().any(|taken_id| taken_id == id)
                     && *free_amount == amount
-                    && (ts - tx_date).abs() <= window
+                    && (day - tx_day).abs() <= AUTO_MATCH_WINDOW_DAYS
             })
-            .map(|(id, _, ts)| (id.as_str(), (ts - tx_date).abs()))
+            .map(|(id, _, day)| (id.as_str(), (day - tx_day).abs()))
             .collect();
         candidates.sort_by_key(|(_, gap)| *gap);
         let Some((best, best_gap)) = candidates.first().copied() else {
@@ -1014,20 +1032,15 @@ fn reconciliation_summary(conn: &Connection, now: i64, payload: &Value) -> Resul
         .get("asOf")
         .and_then(Value::as_i64)
         .unwrap_or_default();
+    let last = localtime::day_end(as_of);
     require_reconcilable(conn, now, account_id)?;
     let balance: Option<f64> = conn
-        .query_row(
-            "SELECT SUM(CAST(l.debit AS REAL) - CAST(l.credit AS REAL)) AS bal
-             FROM journal_entry_lines l JOIN journal_entries e ON e.id = l.journal_entry_id
-             WHERE l.account_id = ? AND e.deleted_at IS NULL AND e.ts_utc <= ?",
-            params![account_id, as_of],
-            |row| row.get(0),
-        )
+        .query_row(BOOK_BALANCE, params![account_id, last], |row| row.get(0))
         .optional()?
         .flatten();
     let book_balance = real_sum_to_decimal(balance)?;
     let book: Vec<Value> =
-        list_book_lines(conn, now, &json!({ "accountId": account_id, "to": as_of }))?
+        list_book_lines(conn, now, &json!({ "accountId": account_id, "to": last }))?
             .get("lines")
             .and_then(Value::as_array)
             .cloned()
@@ -1040,7 +1053,7 @@ fn reconciliation_summary(conn: &Connection, now: i64, payload: &Value) -> Resul
             })
             .collect();
     let statement: Vec<Value> =
-        list_statement_lines(conn, now, &json!({ "accountId": account_id, "to": as_of }))?
+        list_statement_lines(conn, now, &json!({ "accountId": account_id, "to": last }))?
             .get("lines")
             .and_then(Value::as_array)
             .cloned()

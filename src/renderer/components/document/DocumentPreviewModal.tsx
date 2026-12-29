@@ -171,7 +171,7 @@ export function DocumentPreviewModal({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="sm:max-w-4xl max-h-[92vh] flex flex-col p-0 gap-0 overflow-hidden bg-slate-900/95 border-slate-700 text-slate-100 shadow-2xl">
         {/* Header */}
-        <DialogHeader className="px-6 py-3.5 border-b border-slate-700/80 bg-slate-950/70 flex flex-row items-center justify-between">
+        <DialogHeader className="py-3.5 pl-6 pr-14 border-b border-slate-700/80 bg-slate-950/70 flex flex-row items-center justify-between">
           <div className="flex items-center gap-3">
             <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-primary/20 text-primary border border-primary/30">
               <Printer className="h-5 w-5" />

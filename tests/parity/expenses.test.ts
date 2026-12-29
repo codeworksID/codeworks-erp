@@ -3,7 +3,7 @@
  * cash advances, receipts on claims and the admins' `expenseClaimsPending`
  * bell entry (plan leave-expenses).
  *
- * Covered, on both backends:
+ * Covered:
  *   - expenses:saveCategory / listCategories (account checks, name clash);
  *   - claims: draft with lines and tax taken out of the amount, update,
  *     list / get, submit, cancel, delete and their state rules;
@@ -17,7 +17,7 @@
  *   - notifications:list `expenseClaimsPending` for admins only;
  *   - gates and validation.
  */
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { BACKENDS, type Envelope, T0 } from './harness'
 import {
   ADMIN_WINDOW,
@@ -48,8 +48,6 @@ import {
   refused,
   TAX,
 } from './people-kit'
-
-vi.mock('electron', async () => (await import('./electron-mock')).electronMock)
 
 const ID = expect.stringMatching(NANOID)
 
@@ -502,6 +500,11 @@ describe.each(BACKENDS)('expenses ($name backend)', (backend) => {
       err('EXPENSE_CONFLICT', `claim_not_approved: ${c.id}`)
     )
     const voided = await ok(backend, 'expenses:voidClaim', { id: c.id })
+    // Seeded in Indonesia, so the books read in Indonesian.
+    const memos = await backend.sql<{ memo: string }>('SELECT memo FROM journal_entries')
+    expect(new Set(memos.map((e) => e.memo.replace(/ EMP-\d+$/, '')))).toContain(
+      'Batal klaim biaya'
+    )
     expect((voided.claim as Envelope).status).toBe('void')
     expect(
       await net(backend, c.id as string, [

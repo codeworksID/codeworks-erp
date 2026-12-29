@@ -41,7 +41,6 @@ export async function invokeOutcome(
   try {
     const value = await backend.invoke(channel, payload, sender)
     if (
-      backend.name === 'rust' &&
       value.ok === false &&
       value.code === 'INTERNAL_ERROR' &&
       typeof value.message === 'string'

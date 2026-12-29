@@ -27,9 +27,9 @@
  */
 import { fireEvent, render, screen, within } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
-import type { ErpApi } from '../src/preload'
 import { LocaleProvider } from '../src/renderer/i18n/LocaleProvider'
 import { MappingDialog } from '../src/renderer/import/MappingDialog'
+import type { ErpApi } from '../src/shared/erp-api'
 
 /**
  * Subset of ErpApi — only the channels the dialog exercises. The

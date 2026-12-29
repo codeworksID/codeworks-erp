@@ -1,7 +1,8 @@
 {
-  "trash.title": "Recently Deleted",
-  "trash.pageTitle": "Recently Deleted",
+  "trash.title": "Trash",
+  "trash.pageTitle": "Trash",
   "trash.pageSubtitle": "Deleted records stay here so an administrator can restore them.",
+  "trash.olderLeftOut": "Older deletions are not shown here. The Audit Log has all of them.",
   "trash.refresh": "Refresh",
   "trash.column.module": "Module",
   "trash.column.code": "Code / Number",
@@ -44,7 +45,6 @@
   "login.feature.stock.title": "Real-time inventory",
   "login.feature.stock.body": "Multi-warehouse stock at moving-average cost, with stock counts and warehouse transfers.",
   "login.forgotTitle": "Forgot your password?",
-  "login.forgotBody": "Ask your administrator to reset it from Settings › Users.",
   "login.devAccounts": "Development accounts:",
   "login.devAdmin": "Admin:",
   "login.devStaff": "Staff:",

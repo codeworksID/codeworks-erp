@@ -121,7 +121,11 @@ export function EinvoiceExportDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-xl" data-testid="einvoice-export-dialog">
+      <DialogContent
+        formKey={path ?? ''}
+        className="sm:max-w-xl"
+        data-testid="einvoice-export-dialog"
+      >
         <DialogHeader>
           <DialogTitle>{t('einvoice.export.title', { number: documentNumber })}</DialogTitle>
           <DialogDescription>{t('einvoice.export.desc')}</DialogDescription>

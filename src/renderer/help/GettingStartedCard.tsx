@@ -24,6 +24,8 @@ interface ChecklistStep {
   id: string
   done: boolean
   adminOnly?: boolean
+  /** Replaces the texts once done, when someone else may have done it. */
+  doneKey?: string
   go: () => void
 }
 
@@ -80,7 +82,14 @@ export function GettingStartedCard() {
       done: status.invoices > 0,
       go: () => navigate('sales', { action: 'new', tab: 'invoices' }),
     },
-    { id: 'backup', done: status.backups > 0, adminOnly: true, go: () => navigate('backup') },
+    {
+      id: 'backup',
+      done: status.backups > 0,
+      adminOnly: true,
+      // The app makes one by itself on the first day.
+      doneKey: 'backupDone',
+      go: () => navigate('backup'),
+    },
   ]
     .filter((s) => isAdmin || !s.adminOnly)
     .filter((s) => s.id !== 'backup' || isHomeAdmin)
@@ -135,50 +144,57 @@ export function GettingStartedCard() {
         />
       </div>
       <ol className="mt-4 grid gap-2 md:grid-cols-2 xl:grid-cols-3">
-        {steps.map((step, i) => (
-          <li
-            key={step.id}
-            className={cn(
-              'flex items-start gap-3 rounded-lg border p-3',
-              step.done ? 'bg-muted/30' : step.id === nextId ? 'border-primary/50 bg-primary/5' : ''
-            )}
-            data-testid={`getting-started-step-${step.id}`}
-            data-done={step.done ? 'true' : 'false'}
-          >
-            <span
+        {steps.map((step, i) => {
+          const text = `help.checklist.${(step.done && step.doneKey) || step.id}`
+          return (
+            <li
+              key={step.id}
               className={cn(
-                'mt-0.5 flex size-6 shrink-0 items-center justify-center rounded-full text-xs font-semibold',
-                step.done ? 'bg-emerald-500 text-white' : 'bg-muted text-muted-foreground'
+                'flex items-start gap-3 rounded-lg border p-3',
+                step.done
+                  ? 'bg-muted/30'
+                  : step.id === nextId
+                    ? 'border-primary/50 bg-primary/5'
+                    : ''
               )}
-              aria-hidden
+              data-testid={`getting-started-step-${step.id}`}
+              data-done={step.done ? 'true' : 'false'}
             >
-              {step.done ? <Check className="size-3.5" /> : i + 1}
-            </span>
-            <div className="min-w-0 flex-1">
-              <p
+              <span
                 className={cn(
-                  'text-sm font-medium',
-                  step.done && 'text-muted-foreground line-through'
+                  'mt-0.5 flex size-6 shrink-0 items-center justify-center rounded-full text-xs font-semibold',
+                  step.done ? 'bg-emerald-500 text-white' : 'bg-muted text-muted-foreground'
                 )}
+                aria-hidden
               >
-                {t(`help.checklist.${step.id}.title`)}
-              </p>
-              <p className="text-xs text-muted-foreground">{t(`help.checklist.${step.id}.desc`)}</p>
-            </div>
-            {!step.done && (
-              <Button
-                type="button"
-                size="sm"
-                variant={step.id === nextId ? 'default' : 'outline'}
-                className="h-7 shrink-0 px-2.5 text-xs"
-                onClick={step.go}
-                data-testid={`getting-started-go-${step.id}`}
-              >
-                {t('help.checklist.start')}
-              </Button>
-            )}
-          </li>
-        ))}
+                {step.done ? <Check className="size-3.5" /> : i + 1}
+              </span>
+              <div className="min-w-0 flex-1">
+                <p
+                  className={cn(
+                    'text-sm font-medium',
+                    step.done && 'text-muted-foreground line-through'
+                  )}
+                >
+                  {t(`${text}.title`)}
+                </p>
+                <p className="text-xs text-muted-foreground">{t(`${text}.desc`)}</p>
+              </div>
+              {!step.done && (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant={step.id === nextId ? 'default' : 'outline'}
+                  className="h-7 shrink-0 px-2.5 text-xs"
+                  onClick={step.go}
+                  data-testid={`getting-started-go-${step.id}`}
+                >
+                  {t('help.checklist.start')}
+                </Button>
+              )}
+            </li>
+          )
+        })}
       </ol>
     </section>
   )

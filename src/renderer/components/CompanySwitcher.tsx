@@ -16,7 +16,7 @@ import {
 import { useOptionalToast } from '@renderer/components/ui/toast'
 import { useT } from '@renderer/i18n/LocaleProvider'
 import { cn } from '@renderer/lib/utils'
-import { companyErrorMessage, openCompany, useCompanies } from '@renderer/state/Companies'
+import { companyErrorMessage, openCompany, STAYED, useCompanies } from '@renderer/state/Companies'
 import { Building2, Check, ChevronsUpDown, Settings2 } from 'lucide-react'
 import { useState } from 'react'
 
@@ -47,6 +47,7 @@ export function CompanySwitcher({ onManage, reload }: CompanySwitcherProps) {
     }
     if (refused === null) return
     setBusy(false)
+    if (refused === STAYED) return
     toast?.({
       title: t('companies.switchFailed'),
       description: companyErrorMessage(t, refused),

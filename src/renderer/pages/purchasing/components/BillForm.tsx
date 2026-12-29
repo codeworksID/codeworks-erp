@@ -24,12 +24,12 @@ import {
   LineItemsEditor,
   linesFromServer,
   linesSignature,
-  linesTotals,
   newLineKey,
   normalizeDecimal,
   type Party,
   PartyCombobox,
   toInvoiceLinePayload,
+  useDocumentAmounts,
   useTaxCodes,
   validateLines,
 } from '@renderer/components/documents'
@@ -85,6 +85,7 @@ export interface BillFormInitial {
   currencyCode?: string | undefined
   /** Link to this PO; when `lines` is omitted its lines are loaded from the server. */
   purchaseOrderId?: string | undefined
+  pricesIncludeTax?: boolean | undefined
   lines?: readonly LineDraft[] | undefined
 }
 
@@ -178,7 +179,7 @@ export function BillForm({ bill, lines: serverLines, initial, onCancel, onSaved 
       fxRate: '',
       issuedAt,
       dueAt: addDaysInput(issuedAt, DEFAULT_PAYMENT_TERMS_DAYS),
-      pricesIncludeTax: false,
+      pricesIncludeTax: initial?.pricesIncludeTax === true,
       lines: initial?.lines?.length
         ? initial.lines.map((l) => ({ ...l }))
         : [createEmptyLine(defaultTaxRate(currencyCode))],
@@ -234,13 +235,14 @@ export function BillForm({ bill, lines: serverLines, initial, onCancel, onSaved 
           })
           return
         }
-        const { lines, skipped } = poLinesToBillDrafts(res.lines, itemList)
+        const { lines, skipped } = poLinesToBillDrafts(res.openServiceLines ?? res.lines, itemList)
         setSkippedLines(skipped)
         setDraft((d) => ({
           ...d,
           purchaseOrderId: poId,
           supplierId: res.purchaseOrder.supplierId,
           currencyCode: res.purchaseOrder.currencyCode,
+          pricesIncludeTax: res.purchaseOrder.pricesIncludeTax === true,
           lines:
             lines.length > 0
               ? lines
@@ -326,7 +328,10 @@ export function BillForm({ bill, lines: serverLines, initial, onCancel, onSaved 
       pos
         .filter(
           (p) =>
-            (p.status === 'confirmed' || p.id === draft.purchaseOrderId) &&
+            // An order with goods receipts is billed from those, but for its services.
+            ((p.status === 'confirmed' && !p.progress) ||
+              p.progress === 'services_left' ||
+              p.id === draft.purchaseOrderId) &&
             (!draft.supplierId || p.supplierId === draft.supplierId)
         )
         .map((p) => ({
@@ -378,7 +383,12 @@ export function BillForm({ bill, lines: serverLines, initial, onCancel, onSaved 
               ? t('purchasing.err.fixFields')
               : null
 
-  const totals = savedTotals ?? linesTotals(draft.lines)
+  const amounts = useDocumentAmounts(draft.lines, {
+    side: 'purchase',
+    currency: draft.currencyCode,
+    pricesIncludeTax: draft.pricesIncludeTax,
+  })
+  const totals = savedTotals ?? amounts
   const enteredRate = parseRate(draft.fxRate)
   const currencies = useMemo(() => currencyOptions(draft.currencyCode), [draft.currencyCode])
 
@@ -423,7 +433,7 @@ export function BillForm({ bill, lines: serverLines, initial, onCancel, onSaved 
             supplierId: draft.supplierId,
             currencyCode: draft.currencyCode,
             purchaseOrderId: draft.purchaseOrderId || null,
-            ...(draft.pricesIncludeTax ? { pricesIncludeTax: true } : {}),
+            pricesIncludeTax: draft.pricesIncludeTax,
             ...(rate ? { fxRateLocked: rate } : {}),
             lines,
             issuedAtUtc: issuedTs,
@@ -433,7 +443,7 @@ export function BillForm({ bill, lines: serverLines, initial, onCancel, onSaved 
             supplierId: draft.supplierId,
             currencyCode: draft.currencyCode,
             ...(draft.purchaseOrderId ? { purchaseOrderId: draft.purchaseOrderId } : {}),
-            ...(draft.pricesIncludeTax ? { pricesIncludeTax: true } : {}),
+            pricesIncludeTax: draft.pricesIncludeTax,
             ...(rate ? { fxRateLocked: rate } : {}),
             lines,
             issuedAtUtc: issuedTs,
@@ -441,7 +451,7 @@ export function BillForm({ bill, lines: serverLines, initial, onCancel, onSaved 
           })
       if (!res.ok) {
         toast?.({
-          title: t('error.generic'),
+          title: t('purchasing.form.saveFailed'),
           description: purchasingErrorMessage(t, res),
           variant: 'destructive',
         })
@@ -485,7 +495,11 @@ export function BillForm({ bill, lines: serverLines, initial, onCancel, onSaved 
       }
       onSaved(res.vendorBill, { andNew: andNew && !bill })
     } catch (err) {
-      toast?.({ title: t('error.generic'), description: errorText(err), variant: 'destructive' })
+      toast?.({
+        title: t('purchasing.form.saveFailed'),
+        description: errorText(err),
+        variant: 'destructive',
+      })
     } finally {
       setBusy(false)
     }
@@ -567,8 +581,8 @@ export function BillForm({ bill, lines: serverLines, initial, onCancel, onSaved 
                   }}
                   placeholder={t('purchasing.form.noPo')}
                   emptyText={t('purchasing.form.noConfirmedPo')}
-                  clearable
-                  disabled={loadingPo}
+                  clearable={!bill?.goodsReceiptId}
+                  disabled={loadingPo || Boolean(bill?.goodsReceiptId)}
                   testId="purchasing-bill-po-select"
                 />
               )}
@@ -641,6 +655,7 @@ export function BillForm({ bill, lines: serverLines, initial, onCancel, onSaved 
               onItemCreated={(it) => setItems((prev) => [...prev, it])}
               side="purchase"
               currency={draft.currencyCode}
+              pricesIncludeTax={draft.pricesIncludeTax}
               defaultTaxRate={defaultTaxRate(draft.currencyCode)}
               errors={lineErrors}
               disabled={loadingPo}

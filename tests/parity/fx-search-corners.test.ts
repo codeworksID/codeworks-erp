@@ -2,7 +2,7 @@
  * Parity — corner cases for currency rates, global search and the
  * first-run checklist, plus exact response key order for these channels.
  *
- * Runs against the TypeScript backend (oracle) and the Rust port.
+ * Runs against the Rust core.
  *
  * Covered: newest-row selection with bad or unparseable rows, inverse
  * rounding at 20 significant digits, exponent output, zero inverse, rows
@@ -16,7 +16,7 @@
  * 5, JavaScript trim, code-point length then UTF-16 slice; onboarding
  * profile validity and counting rules.
  */
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import {
   ADMIN_WINDOW,
   insertBill,
@@ -33,8 +33,6 @@ import {
   signInBoth,
 } from './fixtures'
 import { BACKENDS, type Backend, T0 } from './harness'
-
-vi.mock('electron', async () => (await import('./electron-mock')).electronMock)
 
 const E = '😀'
 
@@ -110,7 +108,7 @@ describe.each(BACKENDS)('fx, search and onboarding corners ($name backend)', (ba
     it('includes a row dated exactly now and accepts any three-letter code', async () => {
       await rates(
         backend,
-        `('d1', 'USD', 'IDR', '2', ${T0}, 'm'), ('d2', 'USD', 'IDR', '3', ${T0 + 1}, 'f')`
+        `('d1', 'USD', 'IDR', '2', ${T0}, 'm'), ('d2', 'USD', 'IDR', '3', ${T0 + 86_400}, 'f')`
       )
       expect(await quote('USD')).toMatchObject({ rate: '2', asOfUtc: T0, source: 'm' })
       expect(JSON.stringify(await quote('xyz'))).toBe(

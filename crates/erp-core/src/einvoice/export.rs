@@ -1,8 +1,6 @@
 //! `einvoice:validate` and `einvoice:export` (plan e-invoicing, D9), plus the
 //! prepared document `mail:send` attaches. Mirrors `src/main/einvoice/export.ts`.
 
-use std::fs;
-
 use rusqlite::Connection;
 use serde_json::{json, Value};
 
@@ -12,6 +10,7 @@ use super::ubl::to_xml;
 use super::validate::{validate, Issue};
 use crate::audit::{self, Entry};
 use crate::dispatch::Core;
+use crate::files::save_export;
 
 pub(crate) struct Prepared {
     pub format: String,
@@ -58,7 +57,7 @@ pub(crate) fn prepare(conn: &Connection, request: &Request) -> Result<Prepared, 
     })
 }
 
-/// Write `<data dir>/exports/einvoice-<format>-<label>.xml` and audit it.
+/// Save `einvoice-<format>-<label>.xml` and audit it.
 pub(super) fn export(
     core: &Core,
     now: i64,
@@ -67,20 +66,18 @@ pub(super) fn export(
 ) -> Result<Value, EinvoiceError> {
     let request = Request::from_payload(payload);
     let prepared = prepare(&core.conn, &request)?;
-    let Some(dir) = core.exports_dir() else {
-        return Err(EinvoiceError::Internal(
-            "the data folder is not configured".to_string(),
-        ));
-    };
-    let io = |error: std::io::Error| EinvoiceError::Internal(error.to_string());
     let file = format!(
         "einvoice-{}-{}.xml",
         prepared.format,
         safe_name(&prepared.label)
     );
-    fs::create_dir_all(&dir).map_err(io)?;
-    let path = dir.join(&file);
-    fs::write(&path, &prepared.xml).map_err(io)?;
+    let path = save_export(
+        core.host.downloads_dir().as_deref(),
+        core.exports_dir().as_deref(),
+        &file,
+        prepared.xml.as_ref(),
+    )
+    .map_err(|error| EinvoiceError::Internal(error.to_string()))?;
     audit::write(
         &core.conn,
         now,

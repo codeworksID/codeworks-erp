@@ -90,6 +90,16 @@ pub(crate) fn bucket_key(unix: i64, granularity: Granularity) -> String {
     key_of(start_date(date_of(unix), granularity), granularity)
 }
 
+/// [`bucket_key`], read from the listed buckets when one holds the moment:
+/// working out the local date again for every line is slow.
+pub(crate) fn listed_key(buckets: &[Bucket], unix: i64, granularity: Granularity) -> String {
+    let next = buckets.partition_point(|bucket| bucket.from <= unix);
+    match next.checked_sub(1).and_then(|index| buckets.get(index)) {
+        Some(bucket) if unix <= bucket.to => bucket.key.clone(),
+        _ => bucket_key(unix, granularity),
+    }
+}
+
 /// Every bucket overlapping `[from, to]`, capped at 1000.
 pub(crate) fn enumerate_buckets(from: i64, to: i64, granularity: Granularity) -> Vec<Bucket> {
     let mut out = Vec::new();

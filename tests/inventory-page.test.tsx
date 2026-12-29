@@ -18,10 +18,10 @@
 import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { ErpApi } from '../src/preload'
 import { ToastRoot } from '../src/renderer/components/ui/toast'
 import { LocaleProvider } from '../src/renderer/i18n/LocaleProvider'
 import { InventoryPage } from '../src/renderer/pages/inventory/InventoryPage'
+import type { ErpApi } from '../src/shared/erp-api'
 
 const WAREHOUSE_ROW_ID = 'wh-row-id-123'
 

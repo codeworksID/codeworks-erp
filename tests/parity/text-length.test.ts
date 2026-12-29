@@ -8,11 +8,9 @@
  * "too simple". The Rust port of plan 1 counted UTF-16 units in request
  * validation; this file pins the corrected behaviour.
  */
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { ADMIN_WINDOW } from './fixtures'
 import { BACKENDS, login, ROOT, T0 } from './harness'
-
-vi.mock('electron', async () => (await import('./electron-mock')).electronMock)
 
 const E = '😀'
 

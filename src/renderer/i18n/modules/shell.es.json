@@ -1,7 +1,8 @@
 {
-  "trash.title": "Eliminados recientemente",
-  "trash.pageTitle": "Eliminados recientemente",
+  "trash.title": "Papelera",
+  "trash.pageTitle": "Papelera",
   "trash.pageSubtitle": "Los registros eliminados permanecen aquí para que un administrador pueda restaurarlos.",
+  "trash.olderLeftOut": "Las eliminaciones más antiguas no se muestran aquí. El registro de auditoría las contiene todas.",
   "trash.refresh": "Actualizar",
   "trash.column.module": "Módulo",
   "trash.column.code": "Código / Número",
@@ -44,7 +45,6 @@
   "login.feature.stock.title": "Inventario en tiempo real",
   "login.feature.stock.body": "Existencias en varios almacenes a costo promedio móvil, con conteos de inventario y transferencias entre almacenes.",
   "login.forgotTitle": "¿Olvidaste tu contraseña?",
-  "login.forgotBody": "Pide a tu administrador que la restablezca desde Configuración › Usuarios.",
   "login.devAccounts": "Cuentas de desarrollo:",
   "login.devAdmin": "Administrador:",
   "login.devStaff": "Personal:",

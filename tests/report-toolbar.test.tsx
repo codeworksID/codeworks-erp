@@ -26,7 +26,6 @@
  */
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { ErpApi } from '../src/preload'
 import {
   buildPrintableHtml,
   type ReportColumn,
@@ -34,6 +33,7 @@ import {
 } from '../src/renderer/components/ReportToolbar'
 import { ToastRoot } from '../src/renderer/components/ui/toast'
 import { LocaleProvider } from '../src/renderer/i18n/LocaleProvider'
+import type { ErpApi } from '../src/shared/erp-api'
 
 interface Row {
   id: string
@@ -108,7 +108,9 @@ function buildFakeApi(
 }
 
 /** Mount the toolbar inside LocaleProvider (en) + an optional ToastRoot. */
-function mountToolbar(opts: { withToast?: boolean; api?: ErpApi; filename?: string } = {}) {
+function mountToolbar(
+  opts: { withToast?: boolean; api?: ErpApi; filename?: string; data?: Row[] } = {}
+) {
   const api = opts.api ?? buildFakeApi()
   const w = window as Window & { api?: ErpApi }
   w.api = api
@@ -116,7 +118,7 @@ function mountToolbar(opts: { withToast?: boolean; api?: ErpApi; filename?: stri
     <ReportToolbar<Row>
       tableId="rows"
       columns={COLUMNS}
-      data={ROWS}
+      data={opts.data ?? ROWS}
       {...(opts.filename !== undefined ? { filename: opts.filename } : {})}
     />
   )
@@ -273,6 +275,17 @@ describe('ReportToolbar — PDF export via IPC (todo 23)', () => {
       expect(screen.getAllByText(/list\.pdf/).length).toBeGreaterThan(0)
     })
     expect(screen.getByText('PDF saved')).toBeInTheDocument()
+  })
+
+  it('a list too long for a PDF says to filter or use CSV, and is not sent', async () => {
+    const toPdf = vi.fn()
+    const long: Row[] = [{ id: 'r1', code: 'C-001', name: 'x'.repeat(2_000_000) }]
+    mountToolbar({ api: buildFakeApi(toPdf), withToast: true, data: long })
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('report-toolbar-pdf-rows'))
+    })
+    expect(await screen.findByText(/CSV\.$/)).toBeInTheDocument()
+    expect(toPdf).not.toHaveBeenCalled()
   })
 
   it('on { ok: false, reason: "no_printers", fallbackPath } the toast mentions the fallback HTML path', async () => {

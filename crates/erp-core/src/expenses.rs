@@ -791,7 +791,11 @@ fn decide_claim(conn: &Connection, call: &Call, payload: &Value) -> HrResult<Val
             payable,
         ));
     }
-    let memo = format!("Expense claim {}", required(&claim, "employeeCode"));
+    let memo = format!(
+        "{} {}",
+        accounting::memo_text(&tx, "Klaim biaya", "Expense claim"),
+        required(&claim, "employeeCode")
+    );
     call.post(&tx, ts_utc, ("expense_claim", id), memo, lines)?;
     if let Some(advance) = advance.filter(|_| settled > Decimal::ZERO) {
         tx.execute(
@@ -845,7 +849,11 @@ fn pay_claim(conn: &Connection, call: &Call, payload: &Value) -> HrResult<Value>
         debit(call.system_account(&tx, REIMBURSEMENTS_ACCOUNT)?, amount),
         credit(cash_id.clone(), amount),
     ];
-    let memo = format!("Expense claim payment {}", required(&claim, "employeeCode"));
+    let memo = format!(
+        "{} {}",
+        accounting::memo_text(&tx, "Pembayaran klaim biaya", "Expense claim payment"),
+        required(&claim, "employeeCode")
+    );
     call.post(&tx, paid_at, ("expense_claim_payment", id), memo, lines)?;
     tx.execute(
         "UPDATE expense_claims SET status = 'paid', paid_at_utc = ?, paid_cash_account_id = ?, \
@@ -866,13 +874,23 @@ fn void_claim(conn: &Connection, call: &Call, id: &str) -> HrResult<Value> {
         &tx,
         "expense_claim_payment",
         id,
-        format!("Void expense claim payment {code}"),
+        format!(
+            "{} {code}",
+            accounting::memo_text(
+                &tx,
+                "Batal pembayaran klaim biaya",
+                "Void expense claim payment"
+            )
+        ),
     )?;
     call.reverse(
         &tx,
         "expense_claim",
         id,
-        format!("Void expense claim {code}"),
+        format!(
+            "{} {code}",
+            accounting::memo_text(&tx, "Batal klaim biaya", "Void expense claim")
+        ),
     )?;
     tx.execute(
         "DELETE FROM employee_advance_settlements WHERE claim_id = ?",
@@ -963,7 +981,11 @@ fn issue_advance(conn: &Connection, call: &Call, payload: &Value) -> HrResult<Va
         debit(call.system_account(&tx, ADVANCES_ACCOUNT)?, amount),
         credit(cash_id, amount),
     ];
-    let memo = format!("Employee advance {}", employee.code);
+    let memo = format!(
+        "{} {}",
+        accounting::memo_text(&tx, "Uang muka karyawan", "Employee advance"),
+        employee.code
+    );
     call.post(&tx, issued_at, ("employee_advance", &id), memo, lines)?;
     finish_advance(tx, call, &id, "create", None)
 }
@@ -998,7 +1020,15 @@ fn return_advance(conn: &Connection, call: &Call, payload: &Value) -> HrResult<V
         debit(cash_id, amount),
         credit(call.system_account(&tx, ADVANCES_ACCOUNT)?, amount),
     ];
-    let memo = format!("Employee advance return {}", before.employee_code);
+    let memo = format!(
+        "{} {}",
+        accounting::memo_text(
+            &tx,
+            "Pengembalian uang muka karyawan",
+            "Employee advance return"
+        ),
+        before.employee_code
+    );
     call.post(
         &tx,
         returned_at,
@@ -1030,7 +1060,11 @@ fn void_advance(conn: &Connection, call: &Call, id: &str) -> HrResult<Value> {
         &tx,
         "employee_advance",
         id,
-        format!("Void employee advance {}", before.employee_code),
+        format!(
+            "{} {}",
+            accounting::memo_text(&tx, "Batal uang muka karyawan", "Void employee advance"),
+            before.employee_code
+        ),
     )?;
     set_advance_status(&tx, call.now, id, "void")?;
     finish_advance(tx, call, id, "void", Some(&before))

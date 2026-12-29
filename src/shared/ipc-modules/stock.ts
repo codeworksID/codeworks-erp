@@ -143,10 +143,10 @@ export const landedCostLineSchema = z.object({
   lineValue: z.string(),
   weight: z.string(),
   allocated: z.string(),
-  capitalized: z.string(),
-  expensed: z.string(),
-  avgBefore: z.string(),
-  avgAfter: z.string(),
+  capitalized: z.string().nullable(),
+  expensed: z.string().nullable(),
+  avgBefore: z.string().nullable(),
+  avgAfter: z.string().nullable(),
 })
 
 export const landedCostSchema = z.object({

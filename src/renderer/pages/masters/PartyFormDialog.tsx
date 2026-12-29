@@ -38,7 +38,7 @@ import { cn } from '@renderer/lib/utils'
 import { Field } from '@renderer/pages/shared/Field'
 import { baseCurrency, useRegion } from '@renderer/state/Region'
 import { type BuyerIdType, NITKU_RE, type PpnCollectorKind } from '@shared/efaktur'
-import type { MastersSaveCustomerRequest } from '@shared/ipc'
+import { isEmailOrBlank, type MastersSaveCustomerRequest } from '@shared/ipc'
 import { RefreshCw } from 'lucide-react'
 import { type KeyboardEvent, useCallback, useEffect, useState } from 'react'
 import { PartyEinvoiceSection, usePartyEinvoice } from './PartyEinvoiceSection'
@@ -122,11 +122,12 @@ export function buildPartyPayload(
     name: draft.name.trim(),
   }
   if (draft.id) payload.id = draft.id
-  if (draft.email.trim()) payload.email = draft.email.trim()
-  if (draft.phone.trim()) payload.phone = draft.phone.trim()
-  if (draft.address.trim()) payload.address = draft.address.trim()
+  // On an edit an emptied field is sent too, or the old value would stay.
+  if (draft.id || draft.taxId.trim()) payload.taxId = draft.taxId.trim()
+  if (draft.id || draft.email.trim()) payload.email = draft.email.trim()
+  if (draft.id || draft.phone.trim()) payload.phone = draft.phone.trim()
+  if (draft.id || draft.address.trim()) payload.address = draft.address.trim()
   if (draft.defaultCurrency) payload.defaultCurrency = draft.defaultCurrency
-  if (draft.taxId.trim()) payload.taxId = draft.taxId.trim()
   const terms = draft.paymentTermsDays.trim()
   if (terms !== '') payload.paymentTermsDays = Number.parseInt(terms, 10)
   else if (draft.id) payload.paymentTermsDays = null
@@ -184,6 +185,7 @@ export function PartyFormDialog({
   const [errors, setErrors] = useState<{
     code?: string
     name?: string
+    email?: string
     taxId?: string
     terms?: string
     taxCountry?: string
@@ -191,11 +193,13 @@ export function PartyFormDialog({
   }>({})
   const [formError, setFormError] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
+  const [formKey, setFormKey] = useState(0)
   const isEdit = Boolean(draft.id)
   const einvoice = usePartyEinvoice()
   const loadEinvoice = einvoice.load
 
   const resetForNew = useCallback(() => {
+    setFormKey((n) => n + 1)
     setDraft({ ...emptyDraft() })
     setErrors({})
     setFormError(null)
@@ -225,6 +229,7 @@ export function PartyFormDialog({
     const next: typeof errors = {}
     if (!draft.name.trim()) next.name = t('masters.form.nameRequired')
     if (isEdit && !draft.code.trim()) next.code = t('masters.form.codeRequired')
+    if (!isEmailOrBlank(draft.email)) next.email = t('company.err.email')
     const terms = draft.paymentTermsDays.trim()
     if (terms !== '' && (!/^\d{1,4}$/.test(terms) || Number(terms) > 3650)) {
       next.terms = t('masters.form.termsInvalid')
@@ -299,6 +304,11 @@ export function PartyFormDialog({
   // Customers pick an ID type; the number field is labelled to match.
   const taxIdLabel = isId && taxIdType !== 'tin' ? t(taxIdLabelKey(taxIdType)) : region.taxIdLabel
 
+  // A nudge, not a refusal: the number may be typed as it was handed over.
+  const taxIdDigits = draft.taxId.replace(/\D/g, '').length
+  const oddNpwp =
+    isId && taxIdType === 'tin' && draft.taxId.trim() !== '' && ![15, 16].includes(taxIdDigits)
+
   const title =
     kind === 'customer'
       ? isEdit
@@ -320,6 +330,7 @@ export function PartyFormDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
         className="sm:max-w-xl max-h-[90vh] overflow-y-auto"
+        formKey={formKey}
         data-testid={`${kind}-form-dialog`}
       >
         <DialogHeader>
@@ -389,7 +400,7 @@ export function PartyFormDialog({
               autoFocus
             />
           </Field>
-          <Field label={t('masters.email')}>
+          <Field label={t('masters.email')} error={errors.email}>
             <Input
               type="email"
               value={draft.email}
@@ -424,7 +435,17 @@ export function PartyFormDialog({
               )}
             </Field>
           )}
-          <Field label={taxIdLabel} error={errors.taxId}>
+          <Field
+            label={taxIdLabel}
+            error={errors.taxId}
+            hint={
+              oddNpwp && (
+                <span className="text-amber-700 dark:text-amber-400" data-testid="npwp-warning">
+                  {t('company.err.npwp')}
+                </span>
+              )
+            }
+          >
             <Input
               value={draft.taxId}
               onChange={(e) => set('taxId', e.target.value)}

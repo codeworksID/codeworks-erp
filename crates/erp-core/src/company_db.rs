@@ -46,7 +46,8 @@ pub(crate) fn company_file_name(id: i64) -> String {
     format!("company-{id}.db")
 }
 
-fn with_suffix(path: &Path, suffix: &str) -> PathBuf {
+/// The path with something added to its file name.
+pub(crate) fn with_suffix(path: &Path, suffix: &str) -> PathBuf {
     let mut name = path.as_os_str().to_os_string();
     name.push(suffix);
     PathBuf::from(name)
@@ -205,35 +206,6 @@ impl Core {
             Ok(value) => Ok(value),
             Err(panic) => resume_unwind(panic),
         }
-    }
-
-    /// Every other company of the install, open; the first one that cannot be
-    /// opened is the error. Ascending ids.
-    pub(crate) fn open_all_companies(&mut self) -> Result<Vec<i64>, CompanyUnavailable> {
-        let ids = company_ids(self.home_conn()).map_err(|_| CompanyUnavailable(0))?;
-        for id in &ids {
-            self.open_company(*id)?;
-        }
-        Ok(ids)
-    }
-
-    /// A snapshot of the whole install into the backups folder. It fails
-    /// rather than silently leave out a company that cannot be opened.
-    pub(crate) fn create_snapshot(
-        &mut self,
-        kind: &'static str,
-    ) -> Result<snapshot::SnapshotMeta, CoreError> {
-        let Some((_, backups_dir)) = self.backup_dirs() else {
-            return Err(CoreError::Invalid("backups are not configured".to_string()));
-        };
-        let ids = self.open_all_companies().map_err(|error| {
-            CoreError::Invalid(format!("backup_company_unavailable: {}", error.0))
-        })?;
-        let companies: Vec<(i64, &Connection)> = ids
-            .iter()
-            .filter_map(|id| Some((*id, self.opened_company(*id)?)))
-            .collect();
-        snapshot::create_snapshot(self.home_conn(), &companies, &backups_dir, self.now(), kind)
     }
 
     /// Copy people (all, or one) into an open company file, without hashes.

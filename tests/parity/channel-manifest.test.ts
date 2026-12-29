@@ -11,20 +11,19 @@
  *   - each entry is exactly `{ channel, policy, scope }`, `policy` equal to
  *     `policyFor` and `scope` equal to `scopeFor` (plan multi-company: `global` runs on
  *     the home file, `company` on the session company's file);
- *   - there are 415 channels and 10 public ones (a drift alarm);
- *   - exactly the 35 channels listed below are `global`.
+ *   - there are 418 channels and 11 public ones (a drift alarm);
+ *   - exactly the 38 channels listed below are `global`.
  */
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
-import { describe, expect, it, vi } from 'vitest'
-
-vi.mock('electron', async () => (await import('./electron-mock')).electronMock)
-
-const { ipcChannels } = await import('../../src/shared/ipc')
-const { policyFor } = await import('../../src/main/auth/ipc-policy')
-
-type ChannelScope = 'global' | 'company'
-const CHANNEL_SCOPE_PATH: string = '../../src/main/auth/channel-scope.ts'
+import { describe, expect, it } from 'vitest'
+import {
+  type ChannelPolicy,
+  type ChannelScope,
+  policyFor,
+  scopeFor,
+} from '../../src/shared/channel-policy'
+import { ipcChannels } from '../../src/shared/ipc'
 
 /** The channels that run on the home file (plan multi-company, D1). */
 const GLOBAL_CHANNELS = [
@@ -32,11 +31,14 @@ const GLOBAL_CHANNELS = [
   'app:setUiLocale',
   'auth:autoLogin',
   'auth:createInitialAdmin',
+  'auth:createRecoveryCode',
   'auth:getMode',
+  'auth:getRecoveryStatus',
   'auth:lock',
   'auth:login',
   'auth:logout',
   'auth:needsSetup',
+  'auth:resetWithRecoveryCode',
   'auth:validateSession',
   'backup:createNow',
   'backup:list',
@@ -67,14 +69,11 @@ const GLOBAL_CHANNELS = [
 
 interface ManifestEntry {
   channel: string
-  policy: 'public' | 'authenticated' | 'admin'
+  policy: ChannelPolicy
   scope: ChannelScope
 }
 
-async function expectedManifest(): Promise<ManifestEntry[]> {
-  const { scopeFor } = (await import(CHANNEL_SCOPE_PATH)) as {
-    scopeFor: (channel: string) => ChannelScope
-  }
+function expectedManifest(): ManifestEntry[] {
   return Object.keys(ipcChannels)
     .sort()
     .map((channel) => ({
@@ -90,14 +89,14 @@ function readManifest(): ManifestEntry[] {
 }
 
 describe('channel manifest (crates/erp-core/channels.json)', () => {
-  it('lists every channel of the TypeScript registry, sorted, with its policy and scope', async () => {
-    expect(readManifest()).toEqual(await expectedManifest())
+  it('lists every channel of the TypeScript registry, sorted, with its policy and scope', () => {
+    expect(readManifest()).toEqual(expectedManifest())
   })
 
-  it('has 415 channels, 10 of them public, and no paid-feature key', () => {
+  it('has 418 channels, 11 of them public, and no paid-feature key', () => {
     const manifest = readManifest()
-    expect(manifest.length).toBe(415)
-    expect(manifest.filter((e) => e.policy === 'public').length).toBe(10)
+    expect(manifest.length).toBe(418)
+    expect(manifest.filter((e) => e.policy === 'public').length).toBe(11)
     for (const entry of manifest) expect(Object.keys(entry)).toEqual(['channel', 'policy', 'scope'])
   })
 
@@ -105,12 +104,12 @@ describe('channel manifest (crates/erp-core/channels.json)', () => {
     const manifest = readManifest()
     const global = manifest.filter((e) => e.scope === 'global').map((e) => e.channel)
     expect(global).toEqual(GLOBAL_CHANNELS)
-    expect(global.length).toBe(35)
+    expect(global.length).toBe(38)
     expect(manifest.filter((e) => e.scope === 'company').length).toBe(380)
   })
 
-  it('ends with a newline and uses two-space indentation (stable diffs)', async () => {
+  it('ends with a newline and uses two-space indentation (stable diffs)', () => {
     const text = readFileSync(resolve('crates', 'erp-core', 'channels.json'), 'utf8')
-    expect(text).toBe(`${JSON.stringify(await expectedManifest(), null, 2)}\n`)
+    expect(text).toBe(`${JSON.stringify(expectedManifest(), null, 2)}\n`)
   })
 })

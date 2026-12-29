@@ -10,6 +10,7 @@ import { Badge } from '@renderer/components/ui/badge'
 import { Button } from '@renderer/components/ui/button'
 import { FilterChips } from '@renderer/components/ui/filter-chips'
 import { useT } from '@renderer/i18n/LocaleProvider'
+import { useFormatters } from '@renderer/lib/format'
 import { cn } from '@renderer/lib/utils'
 import { MoneyCell } from '@renderer/pages/shared/Field'
 import type { Account, AccountType, TrialBalanceRow } from '@shared/ipc'
@@ -52,6 +53,8 @@ interface AccountRow extends Record<string, unknown> {
 export interface ChartOfAccountsTabProps {
   accounts: readonly Account[]
   trialRows: readonly TrialBalanceRow[]
+  /** Day the balances are for; null while they load. */
+  asOf: number | null
   loading: boolean
   onNew: () => void
   onEdit: (account: Account) => void
@@ -61,12 +64,14 @@ export interface ChartOfAccountsTabProps {
 export function ChartOfAccountsTab({
   accounts,
   trialRows,
+  asOf,
   loading,
   onNew,
   onEdit,
   onLedger,
 }: ChartOfAccountsTabProps) {
   const t = useT()
+  const f = useFormatters()
   const [types, setTypes] = useState<string[]>([])
   const [visible, setVisible] = useState<AccountRow[]>([])
 
@@ -236,6 +241,11 @@ export function ChartOfAccountsTab({
           testId="accounting-type-chips"
         />
         <div className="flex items-center gap-2">
+          {asOf !== null && (
+            <span className="text-sm text-muted-foreground" data-testid="accounting-chart-as-of">
+              {t('accounting.balanceAsOf', { asOf: f.date(asOf) })}
+            </span>
+          )}
           <ReportToolbar<AccountRow>
             tableId="accounting-chart"
             columns={reportColumns}

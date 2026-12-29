@@ -41,6 +41,8 @@
   "help.checklist.invoice.desc": "Factura a un cliente; el inventario y la contabilidad se actualizan automáticamente.",
   "help.checklist.backup.title": "Haz tu primera copia de seguridad",
   "help.checklist.backup.desc": "Tus datos están en esta computadora, así que guarda una copia en un lugar seguro.",
+  "help.checklist.backupDone.title": "Primera copia de seguridad hecha",
+  "help.checklist.backupDone.desc": "La aplicación hace una sola cada noche. Guarda también una copia en otro lugar.",
   "help.shell.welcome.title": "Te damos la bienvenida",
   "help.shell.welcome.body": "Este es un recorrido rápido. Usa las teclas de flecha o los botones de abajo, y presiona Esc para salir en cualquier momento.",
   "help.shell.nav.title": "El menú principal",

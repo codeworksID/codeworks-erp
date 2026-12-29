@@ -1,7 +1,8 @@
 {
-  "trash.title": "Excluídos recentemente",
-  "trash.pageTitle": "Excluídos recentemente",
+  "trash.title": "Lixeira",
+  "trash.pageTitle": "Lixeira",
   "trash.pageSubtitle": "Os registros excluídos ficam aqui para que um administrador possa restaurá-los.",
+  "trash.olderLeftOut": "Exclusões mais antigas não aparecem aqui. O log de auditoria contém todas.",
   "trash.refresh": "Atualizar",
   "trash.column.module": "Módulo",
   "trash.column.code": "Código / Número",
@@ -44,7 +45,6 @@
   "login.feature.stock.title": "Estoque em tempo real",
   "login.feature.stock.body": "Estoque em vários depósitos pelo custo médio móvel, com contagens de estoque e transferências entre depósitos.",
   "login.forgotTitle": "Esqueceu sua senha?",
-  "login.forgotBody": "Peça ao administrador para redefini-la em Configurações › Usuários.",
   "login.devAccounts": "Contas de desenvolvimento:",
   "login.devAdmin": "Administrador:",
   "login.devStaff": "Funcionário:",

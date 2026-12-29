@@ -9,7 +9,7 @@
 import { activeT } from '@renderer/i18n/active'
 
 const CODE = /^([a-z][a-z0-9]*(?:_[a-z0-9]+)+)\s*(?::|$)/
-const KNOWN_PREFIXES = ['commerce.err.', 'hr.err.', 'crm.err.'] as const
+const KNOWN_PREFIXES = ['commerce.err.', 'hr.err.', 'crm.err.', 'records.err.'] as const
 
 function family(message: string): string | null {
   if (/IPC payload failed|ZodError|Invalid (input|option|string)/.test(message)) return 'invalid'

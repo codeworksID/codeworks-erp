@@ -1,7 +1,7 @@
 /**
  * Parity — recurring invoices (recurring:*).
  *
- * Runs against the TypeScript backend (oracle) and the Rust port.
+ * Runs against the Rust core.
  *
  * Covered:
  *   - recurring:create / update / delete: the template shape, lines kept as
@@ -18,7 +18,7 @@
  * Every local-time value (run-date midnights, the default today) is
  * computed in the test from local time, so the file passes in any zone.
  */
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import {
   ADMIN_WINDOW,
   DAY,
@@ -28,14 +28,6 @@ import {
   signInBoth,
 } from './fixtures'
 import { BACKENDS, type Envelope, T0 } from './harness'
-
-vi.mock('electron', async () => {
-  const { electronMock } = await import('./electron-mock')
-  const { tmpdir: tmp } = await import('node:os')
-  const { join: j } = await import('node:path')
-  const dir = j(tmp(), 'erp-parity-ts-recurring')
-  return { ...electronMock, app: { ...electronMock.app, getPath: () => dir } }
-})
 
 const NANOID = /^[A-Za-z0-9_-]{21}$/
 const GUEST_WINDOW = 3
@@ -268,6 +260,7 @@ describe.each(BACKENDS)('recurring ($name backend)', (backend) => {
           created_by_user_id: staffId,
           created_at: T0,
           updated_at: T0,
+          prices_include_tax: 0,
         },
       ])
       expect(await auditRows('recurring_invoice')).toEqual([

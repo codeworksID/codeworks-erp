@@ -2,22 +2,49 @@
  * Dialog — Radix-wrapped modal. Closes on Escape and on overlay click
  * by default; parents own the open state via `<Dialog open onOpenChange>`.
  * Once something was typed, closing it that way asks first (`guard={false}`
- * for a dialog whose fields are only a search).
+ * for a dialog whose fields are only a search), and so does closing the window.
  */
 import * as DialogPrimitive from '@radix-ui/react-dialog'
 import { useOptionalT } from '@renderer/i18n/LocaleProvider'
 import { cn } from '@renderer/lib/utils'
+import { holdUnload } from '@renderer/state/unsaved'
 import { X } from 'lucide-react'
 import {
   type ComponentPropsWithoutRef,
+  createContext,
   type ElementRef,
   forwardRef,
   type HTMLAttributes,
+  useContext,
+  useEffect,
   useRef,
+  useState,
 } from 'react'
 import { confirmAction, hasConfirmHost } from './confirm-host'
 
-export const Dialog = DialogPrimitive.Root
+const DialogOpenContext = createContext(true)
+
+export function Dialog({
+  open,
+  defaultOpen = false,
+  onOpenChange,
+  ...props
+}: ComponentPropsWithoutRef<typeof DialogPrimitive.Root>) {
+  const [ownOpen, setOwnOpen] = useState(defaultOpen)
+  const isOpen = open ?? ownOpen
+  return (
+    <DialogOpenContext.Provider value={isOpen}>
+      <DialogPrimitive.Root
+        {...props}
+        open={isOpen}
+        onOpenChange={(next) => {
+          setOwnOpen(next)
+          onOpenChange?.(next)
+        }}
+      />
+    </DialogOpenContext.Provider>
+  )
+}
 export const DialogTrigger = DialogPrimitive.Trigger
 export const DialogPortal = DialogPrimitive.Portal
 export const DialogClose = DialogPrimitive.Close
@@ -39,11 +66,28 @@ DialogOverlay.displayName = DialogPrimitive.Overlay.displayName
 
 export const DialogContent = forwardRef<
   ElementRef<typeof DialogPrimitive.Content>,
-  ComponentPropsWithoutRef<typeof DialogPrimitive.Content> & { guard?: boolean }
->(({ className, children, guard = true, onInput, ...props }, ref) => {
+  ComponentPropsWithoutRef<typeof DialogPrimitive.Content> & {
+    guard?: boolean
+    /** Change it when the dialog stays open after saving: nothing is unsaved then. */
+    formKey?: string | number
+  }
+>(({ className, children, guard = true, formKey, onInput, ...props }, ref) => {
   const t = useOptionalT()
   const typed = useRef(false)
   const closeRef = useRef<HTMLButtonElement>(null)
+  const open = useContext(DialogOpenContext)
+
+  // This component outlives the closed dialog: what was typed must not.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: a new formKey is a fresh form
+  useEffect(() => {
+    typed.current = false
+    if (!open || !guard) return
+    const onBeforeUnload = (e: Event) => {
+      if (typed.current) holdUnload(e)
+    }
+    window.addEventListener('beforeunload', onBeforeUnload)
+    return () => window.removeEventListener('beforeunload', onBeforeUnload)
+  }, [open, guard, formKey])
 
   /** Stops the close and asks first when something was typed. */
   const stopIfTyped = (e: { preventDefault: () => void }) => {

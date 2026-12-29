@@ -1,7 +1,7 @@
 /**
  * Parity — lots on documents (plan stock-tracking).
  *
- * Covered, on both backends:
+ * Covered:
  *   - lots:setDocumentLots / lots:forDocument: replace-all storage per
  *     draft line, refusals (unknown document or line, not a draft,
  *     untracked item, quantities that do not add up), payload validation,
@@ -16,7 +16,7 @@
  *   - lots:trace: every movement of a lot with its document number and
  *     customer or supplier, including voids.
  */
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { signInBoth } from './fixtures'
 import { BACKENDS, type Envelope, T0 } from './harness'
 import {
@@ -41,8 +41,6 @@ import {
   WH,
   WH2,
 } from './stock-kit'
-
-vi.mock('electron', async () => (await import('./electron-mock')).electronMock)
 
 describe.each(BACKENDS)('lots on documents ($name backend)', (backend) => {
   beforeEach(async () => {

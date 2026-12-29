@@ -5,10 +5,10 @@
 import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import type { ErpApi } from '../src/preload'
 import { EinvoiceExportDialog } from '../src/renderer/components/einvoice/EinvoiceExportDialog'
 import { ToastRoot } from '../src/renderer/components/ui/toast'
 import { LocaleProvider } from '../src/renderer/i18n/LocaleProvider'
+import type { ErpApi } from '../src/shared/erp-api'
 
 const replies: Record<string, unknown> = {}
 const call = vi.fn(async (channel: string, _payload: unknown) => replies[channel])

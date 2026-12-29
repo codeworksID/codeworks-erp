@@ -291,7 +291,7 @@ export function MappingDialog({
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       {/* Fits the window: header and buttons stay put, the body scrolls. */}
-      <DialogContent className="flex max-h-[90vh] max-w-2xl flex-col">
+      <DialogContent formKey={result ?? ''} className="flex max-h-[90vh] max-w-2xl flex-col">
         <DialogHeader>
           <DialogTitle>{t('import.title')}</DialogTitle>
           <DialogDescription>

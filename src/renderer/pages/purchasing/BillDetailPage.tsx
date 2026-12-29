@@ -269,6 +269,7 @@ export function BillDetailPage({ billId }: { billId?: string } = {}) {
         initial={{
           supplierId: bill.supplierId,
           currencyCode: bill.currencyCode,
+          pricesIncludeTax: bill.pricesIncludeTax === true,
           lines: linesFromServer(lines, items),
         }}
         onCancel={() => setMode('view')}

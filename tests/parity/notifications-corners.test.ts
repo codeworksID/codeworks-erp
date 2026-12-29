@@ -1,7 +1,7 @@
 /**
  * Parity — corner cases for notifications:list.
  *
- * Runs against the TypeScript backend (oracle) and the Rust port.
+ * Runs against the Rust core.
  *
  * Covered: receivable/payable account fallback by name (LIKE patterns,
  * TEXT code order, inactive accounts, no account), journal filtering
@@ -15,7 +15,7 @@
  * with JavaScript date roll-over, the local-date boundary and beyond 10,
  * and decimal parse failures.
  */
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import {
   DAY,
   insertAccount,
@@ -38,8 +38,6 @@ import {
   signInBoth,
 } from './fixtures'
 import { BACKENDS, type Backend, T0 } from './harness'
-
-vi.mock('electron', async () => (await import('./electron-mock')).electronMock)
 
 interface Entry {
   id: string
@@ -247,7 +245,7 @@ describe.each(BACKENDS)('notifications corners ($name backend)', (backend) => {
       })
       await insertJournal(backend, {
         id: 'j-future',
-        ts: T0 + 1,
+        ts: T0 + DAY,
         refType: 'payment_received',
         refId: 'pf',
         lines: [{ id: 'l-f', accountId: 'ar', credit: '1000' }],
@@ -373,7 +371,7 @@ describe.each(BACKENDS)('notifications corners ($name backend)', (backend) => {
         status: 'void',
       })
       await invoiceOn(backend, 'dueNow', 'ar', '20', T0)
-      await invoiceOn(backend, 'due1s', 'ar', '30', T0 - 1, { number: null })
+      await invoiceOn(backend, 'due1d', 'ar', '30', T0 - DAY, { number: null })
       await invoiceOn(backend, 'paid', 'ar', '40', T0 - 2 * DAY)
       await insertPaymentReceived(backend, {
         id: 'pp',
@@ -429,7 +427,7 @@ describe.each(BACKENDS)('notifications corners ($name backend)', (backend) => {
       expect(
         n.overdueInvoices?.entries.map((e) => [e.id, e.label, e.amount, e.dateUtc, e.days])
       ).toEqual([
-        ['due1s', 'due1s', '30.0000', T0 - 1, 1],
+        ['due1d', 'due1d', '30.0000', T0 - DAY, 1],
         ['del', 'INV-del', '10.0000', T0 - 2 * DAY, 2],
         ['fx0', 'INV-fx0', '7.0000', T0 - 3 * DAY, 3],
         ['half', 'INV-half', '0.0001', T0 - 2 * DAY, 2],
@@ -510,7 +508,7 @@ describe.each(BACKENDS)('notifications corners ($name backend)', (backend) => {
         })
       }
       await bill('b7', '100', T0 + 7 * DAY)
-      await bill('b7x', '100', T0 + 7 * DAY + 1)
+      await bill('b7x', '100', T0 + 8 * DAY)
       await bill('bpay', '500', T0 + 2 * DAY)
       await insertPaymentMade(backend, {
         id: 'pm',

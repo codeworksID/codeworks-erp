@@ -1,197 +1,105 @@
-# Code Signing & macOS Notarization
+# Code signing
 
-CodeWorks ERP ships **Windows-first** (V1). This document explains how to turn on
-Authenticode signing for the Windows NSIS installer and how to enable macOS
-signing + notarization later as a **one-env-var change**.
+The installer is **unsigned** for now. Windows shows "Windows protected your PC" when
+someone opens it; they choose **More info**, then **Run anyway**. This page says how to turn
+signing on later. Nothing here is needed for a normal build.
 
-Everything is env-driven. **No certificate or password is ever committed.**
-`electron-builder` reads credentials from the environment at signing time and —
-critically — **skips signing entirely (without failing) when the secrets are
-absent**. That is what keeps PRs, forks, and smoke CI green.
+No certificate, password or key is ever committed. `.gitignore` blocks `*.pfx`, `*.p12` and
+`keys/`.
 
-- [How signing is wired](#how-signing-is-wired)
-- [Publisher name, update feed and fuses (build-time)](#publisher-name-update-feed-and-fuses-build-time)
-- [Obtain an Authenticode certificate](#obtain-an-authenticode-certificate)
-- [Configure GitHub Actions secrets](#configure-github-actions-secrets)
-- [macOS signing + notarization (one-env-var flip)](#macos-signing--notarization-one-env-var-flip)
-- [Verifying a build is signed](#verifying-a-build-is-signed)
+There are two separate signatures. They do not replace each other:
 
-## How signing is wired
-
-`electron-builder.yml` declares the *shape* of signing under
-`win.signtoolOptions` (sha256-only algorithm and the RFC 3161 timestamp
-server). The publisher name is injected at build time (see the next section).
-It deliberately does **not** contain the certificate or its password — those
-are supplied at build time via environment variables:
-
-| Variable | Meaning | GitHub secret |
+| Signature | What it does | State |
 | --- | --- | --- |
-| `WIN_CSC_LINK` | Path / `https://` URL / **base64 content** of the `.pfx` | `WIN_CSC_LINK` |
-| `WIN_CSC_KEY_PASSWORD` | Password that unlocks the `.pfx` | `WIN_CSC_KEY_PASSWORD` |
+| Authenticode certificate | Windows shows the publisher and stops warning | Off |
+| Updater key (minisign) | The app accepts an update only if we made it | Off |
 
-electron-builder treats an **empty or unset** `WIN_CSC_LINK` as "no signing
-info identified" and logs:
+## Sign with a certificate
 
-```
-no signing info identified, signing is skipped  signHook=false cscInfo=null
-```
+Tauri signs the program, the uninstaller and the installer when it is given a way to sign.
+Pass that way at build time in a small config file outside the repository, so an ordinary
+build stays unsigned.
 
-then produces the installer unsigned. A signed build happens only when the
-secrets are present. `tests/signing-config.test.ts` locks the config contract
-in place.
+With a certificate in the Windows certificate store (a USB token such as Certum shows up
+there too), save this as `C:\certs\sign.json`:
 
-> ⚠️ **Before the first signed release**, set `MAIN_VITE_WIN_PUBLISHER_NAME`
-> to the **exact CN (Common Name)** of your certificate (the value Windows
-> shows as "Verified publisher"). A wrong value makes every update fail its
-> signature check; a missing value fails `npm run dist`.
-
-## Publisher name, update feed and fuses (build-time)
-
-The values the shipped app TRUSTS are fixed at build time, never read from a
-customer machine's environment. Set them in CI (or in a git-ignored
-`.env.production.local`, see `.env.example`):
-
-| Variable | Used by | Effect |
-| --- | --- | --- |
-| `MAIN_VITE_UPDATE_OWNER` | electron-builder + electron-vite | GitHub owner of the Releases feed |
-| `MAIN_VITE_UPDATE_REPO` | electron-builder + electron-vite | GitHub repo of the Releases feed |
-| `MAIN_VITE_WIN_PUBLISHER_NAME` | electron-builder + electron-vite | Exact Authenticode CN |
-
-How they flow:
-
-1. `electron-builder.yml` has `extends: ./scripts/electron-builder.build-time.cjs`.
-   That layer reads the three variables (process env first, then
-   `.env.production.local`, `.env.production`, `.env.local`, `.env`) and
-   deep-merges:
-   - `win.signtoolOptions.publisherName: <CN>`
-   - `publish: { provider: github, owner, repo, publisherName: [<CN>] }`
-
-   electron-builder writes that publish block into `resources/app-update.yml`,
-   including `publisherName`. (A JS layer is needed because electron-builder
-   does not expand `${env.*}` inside `signtoolOptions` or the array-typed
-   `publish.publisherName`.)
-2. `npm run build` bakes the same variables into the main bundle
-   (`src/main/build-config.ts`). `src/main/updater.ts` calls `setFeedURL`
-   with the baked owner/repo, requires the baked CN in the publisher list,
-   delegates to electron-updater's Authenticode check, and forces
-   `allowDowngrade = false`.
-3. **Fail closed.** electron-updater SKIPS signature verification when
-   `app-update.yml` has no `publisherName`, so:
-   - packaging fails when any of the three variables is missing;
-   - a packaged app without a baked CN never configures the updater;
-   - the custom verify hook rejects an empty publisher list.
-
-Smoke builds that never ship can set `ERP_ALLOW_UNCONFIGURED_BUILD=1`: the
-publish block is omitted (no `app-update.yml`) and the packaged updater stays
-disabled.
-
-**Electron fuses.** `electron-builder.yml` sets `electronFuses` (applied by
-electron-builder right before signing): `runAsNode: false`,
-`enableNodeOptionsEnvironmentVariable: false`,
-`enableNodeCliInspectArguments: false`,
-`enableEmbeddedAsarIntegrityValidation: true`, `onlyLoadAppFromAsar: true`,
-`enableCookieEncryption: true`. Consequences: the packaged app cannot be
-driven as a plain Node runtime (`ELECTRON_RUN_AS_NODE`, `NODE_OPTIONS`,
-`--inspect` are ignored) and only loads code from the integrity-checked
-`app.asar`. `process.fork` from the main process will not work — use
-`utilityProcess` if that is ever needed. Verify with
-`npx @electron/fuses read --app "release/win-unpacked/CodeWorks ERP.exe"`.
-
-**Packaged migrations.** `drizzle/` ships as `resources/drizzle` (`extraResources`); the main
-process resolves it as `process.resourcesPath/drizzle`.
-
-## Obtain an Authenticode certificate
-
-An Authenticode code-signing certificate is purchased from a CA and exported as
-a PKCS#12 (`.pfx`) file that bundles the certificate + private key:
-
-1. **Buy an OV code-signing cert** from a CA such as **DigiCert**, **Sectigo**
-   (recommended for CI workflows), or **SSL.com**. (An **EV** cert's private
-   key is bound to a hardware token and **cannot** be exported to a `.pfx` —
-   EV requires Azure Trusted Signing or a USB-token signing machine instead.
-   OV is the correct grade for CI.) **Azure Trusted Signing** is a no-key
-   alternative supported directly in GitHub Actions if you prefer not to manage
-   a `.pfx` at all.
-2. **Export to `.pfx`** from the certificate store:
-   - Windows: `certmgr.msc` → your cert under *Personal* → right-click →
-     *All Tasks* → *Export* → *Yes, export the private key* → PKCS#12 (.PFX).
-   - macOS: Keychain Access → export the certificate + private key as
-     `.p12` (electron-builder accepts both extensions).
-3. Keep the `.pfx` + its password somewhere safe (a password manager or the
-   CA's issued-credential record). Never commit them — `.gitignore` already
-   blocks `*.pfx` / `*.p12`.
-
-## Configure GitHub Actions secrets
-
-The certificate must be stored **base64-encoded** in a GitHub secret
-(`WIN_CSC_LINK`). The file itself is never uploaded.
-
-```bash
-# one-time, on a trusted machine that holds the .pfx:
-base64 -w 0 CodeWorks.pfx            # macOS/Linux
-certutil -encode -f CodeWorks.pfx tmp.b64 && type tmp.b64   # Windows
+```json
+{
+  "bundle": {
+    "windows": {
+      "certificateThumbprint": "<SHA-1 thumbprint of the certificate>",
+      "digestAlgorithm": "sha256",
+      "timestampUrl": "http://timestamp.digicert.com"
+    }
+  }
+}
 ```
 
-Copy the single-line base64 string and add it as a GitHub secret, together
-with the password:
+With a cloud signing service, use its command line tool instead. Tauri replaces `%1` with
+each file to sign:
 
-1. GitHub repo → **Settings → Secrets and variables → Actions**.
-2. **New repository secret** `WIN_CSC_LINK` → paste the base64 string.
-3. **New repository secret** `WIN_CSC_KEY_PASSWORD` → the `.pfx` password.
-
-The `.github/workflows/ci.yml` windows job already forwards both secrets into
-the packaging step:
-
-```yaml
-env:
-  WIN_CSC_LINK: ${{ secrets.WIN_CSC_LINK }}
-  WIN_CSC_KEY_PASSWORD: ${{ secrets.WIN_CSC_KEY_PASSWORD }}
+```json
+{
+  "bundle": {
+    "windows": {
+      "signCommand": { "cmd": "<signing tool>", "args": ["<options>", "%1"] }
+    }
+  }
+}
 ```
 
-On forks / PRs the secrets are empty, electron-builder sees no signing info,
-and the build stays unsigned — exactly what smoke CI wants.
+Then build:
 
-## macOS signing + notarization (one-env-var flip)
-
-macOS is **not** a V1 shipping target — the mac CI job is smoke-only and sets
-`CI_MAC_SIGNING: 'false'`. The wiring below means turning on real mac signing
-for a future release is a one-env-var change with **no `electron-builder.yml`
-edit**:
-
-- `electron-builder.yml` `mac.notarize: true` is already in place. In
-  electron-builder **26** the notarize option is a **boolean** (not the pre-24
-  object form with inline `teamId`/`appleId`/`password`). Credentials are read
-  from the environment:
-  - `APPLE_ID` + `APPLE_APP_SPECIFIC_PASSWORD` + `APPLE_TEAM_ID`, **or**
-  - `APPLE_API_KEY` + `APPLE_API_KEY_ID` + `APPLE_API_ISSUER` (preferred —
-    see the electron-builder security note), **or**
-  - `APPLE_KEYCHAIN` + `APPLE_KEYCHAIN_PROFILE`.
-- With no `APPLE_*` vars and/or no signing identity in the keychain,
-  electron-builder **skips** signing + notarization rather than failing. The
-  runner must be a Mac with a "Developer ID Application" certificate installed
-  (or `CSC_LINK` pointing at a `.p12`) for signing to happen at all.
-
-To enable on the release workflow later:
-
-```yaml
-env:
-  CI_MAC_SIGNING: 'true'   # flips the gate below
-  APPLE_ID: ${{ secrets.APPLE_ID }}
-  APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
-  APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
-  # or: APPLE_API_KEY / APPLE_API_KEY_ID / APPLE_API_ISSUER
+```powershell
+npm run dist -- --config C:\certs\sign.json
 ```
 
-Generate the app-specific password at https://appleid.apple.com (Account →
-Sign-In & Security → App-Specific Passwords) and store it as a secret. Do **not**
-use your normal Apple ID password.
+Check the result before uploading it:
 
-## Verifying a build is signed
+```powershell
+Get-AuthenticodeSignature .\release\CodeWorks-ERP-0.2.0-x64.exe
+```
 
-- **Windows**: right-click the `.exe` → Properties → Digital Signatures, or
-  PowerShell: `Get-AuthenticodeSignature .\file.exe` — `Status: Valid` and
-  `SignerCertificate.Subject` shows the publisher CN.
-- **Unsigned smoke check**: the build log contains
-  `no signing info identified, signing is skipped`.
-- **macOS**: `codesign --verify --deep --strict ERP\ Desktop.app` and
-  `spctl --assess --type execute` (notarization).
+`Status` must be `Valid`, and the name in `SignerCertificate.Subject` must be ours.
+
+A service that signs a finished file, such as SignPath, signs only the installer unless it is
+also given the program inside it. Sort that out when choosing the service.
+
+## The updater
+
+The updater is **off**. `src-tauri/src/main.rs` turns it on only when all three of these are
+set while the app is being compiled:
+
+| Variable | Value |
+| --- | --- |
+| `TAURI_UPDATER_PUBKEY` | The public half of the updater key |
+| `MAIN_VITE_UPDATE_OWNER` | GitHub owner of the releases |
+| `MAIN_VITE_UPDATE_REPO` | GitHub repository of the releases |
+
+With any of them missing, the build still works and the app never looks for updates.
+
+To turn it on later:
+
+1. Make a key pair with `npx tauri signer generate`. Keep the private key and its password in
+   a password manager. If it is lost, installed copies can never be updated again and
+   everyone has to download the next version by hand.
+2. Set the three variables above, and `TAURI_SIGNING_PRIVATE_KEY` and
+   `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` for the build.
+3. Build with the update signature switched on. Save
+   `{ "bundle": { "createUpdaterArtifacts": true } }` as `C:\certs\updater.json`, then:
+
+   ```powershell
+   npm run dist -- --config C:\certs\updater.json
+   ```
+
+   This also writes `release\CodeWorks-ERP-<version>-x64.exe.sig`.
+4. Write the file the app asks for, and upload it with the installer:
+
+   ```powershell
+   node scripts/tauri-latest-json.mjs 0.3.0 `
+     https://github.com/<owner>/<repo>/releases/download/v0.3.0/CodeWorks-ERP-0.3.0-x64.exe `
+     release\CodeWorks-ERP-0.3.0-x64.exe.sig release\latest.json
+   ```
+
+Only versions built with the updater on can update themselves. Copies of 0.2.0 built without
+it need one more manual download.

@@ -6,11 +6,11 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import type { ErpApi } from '../src/preload'
 import { ToastRoot } from '../src/renderer/components/ui/toast'
 import { LocaleProvider } from '../src/renderer/i18n/LocaleProvider'
 import { type ReportId, ReportsPage } from '../src/renderer/pages/reports/ReportsPage'
 import { RouteProvider, useRoute } from '../src/renderer/router'
+import type { ErpApi } from '../src/shared/erp-api'
 
 const party = (id: string, name: string, net: string) => ({
   partyId: id,

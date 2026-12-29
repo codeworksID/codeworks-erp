@@ -2,7 +2,7 @@
  * Parity — payroll arithmetic corners (src/main/payroll/tax.ts and the
  * line computation in service.ts).
  *
- * Runs against the TypeScript backend (oracle) and the Rust port.
+ * Runs against the Rust core.
  *
  * Covered:
  *   - TER brackets A / B / C at their inclusive upper bounds, the 34% top,
@@ -22,7 +22,7 @@
  *
  * Every instant is an explicit UTC or Jakarta wall-clock value.
  */
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { ADMIN_WINDOW, invokeOutcome, signInBoth } from './fixtures'
 import { BACKENDS, T0 } from './harness'
 import {
@@ -36,14 +36,6 @@ import {
   snapshot,
   type Totals,
 } from './payroll-kit'
-
-vi.mock('electron', async () => {
-  const { electronMock } = await import('./electron-mock')
-  const { tmpdir: tmp } = await import('node:os')
-  const { join: j } = await import('node:path')
-  const dir = j(tmp(), 'erp-parity-ts-payroll-corners')
-  return { ...electronMock, app: { ...electronMock.app, getPath: () => dir } }
-})
 
 interface RunShape {
   id: string
@@ -338,7 +330,7 @@ describe.each(BACKENDS)('payroll corners ($name backend)', (backend) => {
       joinDate: jakarta(2027, 3, 5),
       endDate: jakarta(2027, 3, 25),
     })
-    const early = await hire({
+    await hire({
       name: 'P4 joins 1 Apr 03:00',
       ...pay,
       joinDate: jakarta(2027, 4, 1, 3),
@@ -352,7 +344,7 @@ describe.each(BACKENDS)('payroll corners ($name backend)', (backend) => {
     })
     const p8 = await hire({ name: 'P8 inactive', ...pay })
     await call('payroll:updateEmployee', { id: p8.id, isActive: false })
-    const edge = await hire({
+    const later = await hire({
       name: 'P9 leaves 1 Apr noon',
       ...pay,
       endDate: jakarta(2027, 4, 1, 12),
@@ -373,19 +365,16 @@ describe.each(BACKENDS)('payroll corners ($name backend)', (backend) => {
       ['P1 joins 20th', 12, 31, '1200000', '80000', false, 0],
       ['P2 leaves 10th', 10, 31, '1000000', '70000', true, null],
       ['P3 5th to 25th', 21, 31, '2100000', '140000', true, null],
-      // TS quirk: joining before noon on the 1st of the next month counts as a full March.
-      ['P4 joins 1 Apr 03:00', null, null, '3100000', '210000', false, 0],
       ['P7 leaves 1 Mar 00:00', 1, 31, '100000', '10000', true, null],
-      // TS quirk: leaving at noon on 1 April is a full March, yet March is the final period.
-      ['P9 leaves 1 Apr noon', null, null, '3100000', '210000', true, null],
+      // Somebody whose last day is 1 April has a normal March: April settles the tax.
+      ['P9 leaves 1 Apr noon', null, null, '3100000', '210000', false, 0],
     ])
     expect(run.lines.map((l) => l.employeeId)).toEqual([
       joiner.id,
       leaver.id,
       both.id,
-      early.id,
       lastDay.id,
-      edge.id,
+      later.id,
     ])
     expect(
       await backend.sql(
@@ -398,8 +387,8 @@ describe.each(BACKENDS)('payroll corners ($name backend)', (backend) => {
     expect(feb.lines.map((l) => [l.employeeName, l.prorateDays, l.salary])).toEqual([
       ['P2 leaves 10th', null, '3100000'],
       ['P6 left 28 Feb 23:59', null, '3100000'],
-      // TS quirk: the end date's Jakarta day (1 March) is used as February's last day.
-      ['P7 leaves 1 Mar 00:00', 1, '110714'],
+      // Leaving on 1 March is a full February.
+      ['P7 leaves 1 Mar 00:00', null, '3100000'],
       ['P9 leaves 1 Apr noon', null, '3100000'],
     ])
   })

@@ -22,6 +22,7 @@ import { useRoute } from '@renderer/router'
 import { BookOpen, Boxes, Database, Eye, EyeOff, Lock, User } from 'lucide-react'
 import { type CSSProperties, type FormEvent, useEffect, useState } from 'react'
 import { AuthLayout } from './AuthLayout'
+import { ForgotPassword } from './RecoveryCode'
 import { SetupPage } from './SetupPage'
 
 /**
@@ -46,6 +47,7 @@ export function LoginPage() {
   const [showPassword, setShowPassword] = useState(false)
   const [error, setError] = useState<'invalid_credentials' | null>(null)
   const [needsSetup, setNeedsSetup] = useState(false)
+  const [forgot, setForgot] = useState(false)
 
   // First-run: no users yet → show the setup screen instead of the form.
   useEffect(() => {
@@ -140,131 +142,148 @@ export function LoginPage() {
         </>
       }
     >
-      <Card className="settle border-0 bg-transparent shadow-none" data-testid="login-page">
-        <CardHeader className="gap-2 p-0 pb-7">
-          <CardTitle className="text-2xl tracking-tight">{t('login.title')}</CardTitle>
-          <CardDescription className="text-sm">{t('login.subtitle')}</CardDescription>
-        </CardHeader>
+      {forgot ? (
+        <ForgotPassword
+          initialUsername={username}
+          onClose={(name) => {
+            setUsername(name)
+            setPassword('')
+            setError(null)
+            setRetryAfter(null)
+            setForgot(false)
+          }}
+        />
+      ) : (
+        <Card className="settle border-0 bg-transparent shadow-none" data-testid="login-page">
+          <CardHeader className="gap-2 p-0 pb-7">
+            <CardTitle className="text-2xl tracking-tight">{t('login.title')}</CardTitle>
+            <CardDescription className="text-sm">{t('login.subtitle')}</CardDescription>
+          </CardHeader>
 
-        <CardContent className="space-y-6 p-0">
-          {/* Quick-fill Demo Badges — dev builds only (seeded dev accounts). */}
-          {IS_DEV_BUILD && (
-            <div className="rounded-lg border border-blue-200/60 dark:border-blue-900/60 bg-blue-50/50 dark:bg-blue-950/30 p-2.5">
-              <div className="flex items-center justify-between mb-1.5">
-                <span className="text-[0.6875rem] font-semibold text-primary">
-                  {t('login.devAccounts')}
-                </span>
-              </div>
-              <div className="flex flex-wrap gap-2">
-                <button
-                  type="button"
-                  onClick={() => fillCredentials('admin', 'admin')}
-                  className="flex items-center gap-1 rounded bg-white dark:bg-slate-900 px-2 py-1 text-[0.6875rem] font-medium text-foreground border border-border/80 hover:border-primary/50 hover:text-primary transition-colors shadow-2xs"
-                >
-                  <User className="size-3 text-blue-600" />
-                  <span>
-                    {t('login.devAdmin')} <strong className="font-mono">admin</strong>
+          <CardContent className="space-y-6 p-0">
+            {/* Quick-fill Demo Badges — dev builds only (seeded dev accounts). */}
+            {IS_DEV_BUILD && (
+              <div className="rounded-lg border border-blue-200/60 dark:border-blue-900/60 bg-blue-50/50 dark:bg-blue-950/30 p-2.5">
+                <div className="flex items-center justify-between mb-1.5">
+                  <span className="text-[0.6875rem] font-semibold text-primary">
+                    {t('login.devAccounts')}
                   </span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => fillCredentials('user', 'user')}
-                  className="flex items-center gap-1 rounded bg-white dark:bg-slate-900 px-2 py-1 text-[0.6875rem] font-medium text-foreground border border-border/80 hover:border-primary/50 hover:text-primary transition-colors shadow-2xs"
-                >
-                  <User className="size-3 text-slate-500" />
-                  <span>
-                    {t('login.devStaff')} <strong className="font-mono">user</strong>
-                  </span>
-                </button>
-              </div>
-            </div>
-          )}
-
-          <form onSubmit={onSubmit} className="flex flex-col gap-4">
-            <div className="flex flex-col gap-1.5">
-              <Label htmlFor="login-username" className="text-sm font-medium">
-                {t('auth.username')}
-              </Label>
-              <div className="relative flex items-center">
-                <User className="absolute left-3 size-4 text-muted-foreground pointer-events-none" />
-                <Input
-                  id="login-username"
-                  data-testid="login-username"
-                  autoComplete="username"
-                  value={username}
-                  onChange={(e) => setUsername(e.target.value)}
-                  placeholder={t('login.usernamePlaceholder')}
-                  className="pl-9 h-10 text-sm rounded-lg"
-                  required
-                />
-              </div>
-            </div>
-
-            <div className="flex flex-col gap-1.5">
-              <Label htmlFor="login-password" className="text-sm font-medium">
-                {t('auth.password')}
-              </Label>
-              <div className="relative flex items-center">
-                <Lock className="absolute left-3 size-4 text-muted-foreground pointer-events-none" />
-                <Input
-                  id="login-password"
-                  data-testid="login-password"
-                  type={showPassword ? 'text' : 'password'}
-                  autoComplete="current-password"
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  placeholder={t('login.passwordPlaceholder')}
-                  className="pl-9 pr-10 h-10 text-sm rounded-lg"
-                  required
-                />
-                <button
-                  type="button"
-                  onClick={() => setShowPassword(!showPassword)}
-                  className="absolute right-3 text-muted-foreground hover:text-foreground transition-colors"
-                  tabIndex={-1}
-                  aria-label={showPassword ? t('auth.hidePassword') : t('auth.showPassword')}
-                >
-                  {showPassword ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
-                </button>
-              </div>
-            </div>
-
-            {error === 'invalid_credentials' && (
-              <div
-                role="alert"
-                className="flex items-center gap-2 rounded-lg border border-destructive/30 bg-destructive/10 p-2.5 text-xs text-destructive font-medium"
-                data-testid="login-error"
-              >
-                <span>{t('auth.invalidCredentials')}</span>
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    onClick={() => fillCredentials('admin', 'admin')}
+                    className="flex items-center gap-1 rounded bg-white dark:bg-slate-900 px-2 py-1 text-[0.6875rem] font-medium text-foreground border border-border/80 hover:border-primary/50 hover:text-primary transition-colors shadow-2xs"
+                  >
+                    <User className="size-3 text-blue-600" />
+                    <span>
+                      {t('login.devAdmin')} <strong className="font-mono">admin</strong>
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => fillCredentials('user', 'user')}
+                    className="flex items-center gap-1 rounded bg-white dark:bg-slate-900 px-2 py-1 text-[0.6875rem] font-medium text-foreground border border-border/80 hover:border-primary/50 hover:text-primary transition-colors shadow-2xs"
+                  >
+                    <User className="size-3 text-slate-500" />
+                    <span>
+                      {t('login.devStaff')} <strong className="font-mono">user</strong>
+                    </span>
+                  </button>
+                </div>
               </div>
             )}
 
-            {retryAfter !== null && (
-              <div
-                role="alert"
-                className="flex items-center gap-2 rounded-lg border border-destructive/30 bg-destructive/10 p-2.5 text-xs text-destructive font-medium"
-                data-testid="login-throttled"
-              >
-                <span>{t('auth.throttledSeconds', { seconds: retryAfter })}</span>
+            <form onSubmit={onSubmit} className="flex flex-col gap-4">
+              <div className="flex flex-col gap-1.5">
+                <Label htmlFor="login-username" className="text-sm font-medium">
+                  {t('auth.username')}
+                </Label>
+                <div className="relative flex items-center">
+                  <User className="absolute left-3 size-4 text-muted-foreground pointer-events-none" />
+                  <Input
+                    id="login-username"
+                    data-testid="login-username"
+                    autoComplete="username"
+                    value={username}
+                    onChange={(e) => setUsername(e.target.value)}
+                    placeholder={t('login.usernamePlaceholder')}
+                    className="pl-9 h-10 text-sm rounded-lg"
+                    required
+                  />
+                </div>
               </div>
-            )}
 
-            <Button
-              type="submit"
-              data-testid="login-submit"
-              loading={submitting}
-              className="mt-1 h-10 rounded-lg"
+              <div className="flex flex-col gap-1.5">
+                <Label htmlFor="login-password" className="text-sm font-medium">
+                  {t('auth.password')}
+                </Label>
+                <div className="relative flex items-center">
+                  <Lock className="absolute left-3 size-4 text-muted-foreground pointer-events-none" />
+                  <Input
+                    id="login-password"
+                    data-testid="login-password"
+                    type={showPassword ? 'text' : 'password'}
+                    autoComplete="current-password"
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    placeholder={t('login.passwordPlaceholder')}
+                    className="pl-9 pr-10 h-10 text-sm rounded-lg"
+                    required
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowPassword(!showPassword)}
+                    className="absolute right-3 text-muted-foreground hover:text-foreground transition-colors"
+                    tabIndex={-1}
+                    aria-label={showPassword ? t('auth.hidePassword') : t('auth.showPassword')}
+                  >
+                    {showPassword ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
+                  </button>
+                </div>
+              </div>
+
+              {error === 'invalid_credentials' && (
+                <div
+                  role="alert"
+                  className="flex items-center gap-2 rounded-lg border border-destructive/30 bg-destructive/10 p-2.5 text-xs text-destructive font-medium"
+                  data-testid="login-error"
+                >
+                  <span>{t('auth.invalidCredentials')}</span>
+                </div>
+              )}
+
+              {retryAfter !== null && (
+                <div
+                  role="alert"
+                  className="flex items-center gap-2 rounded-lg border border-destructive/30 bg-destructive/10 p-2.5 text-xs text-destructive font-medium"
+                  data-testid="login-throttled"
+                >
+                  <span>{t('auth.throttledSeconds', { seconds: retryAfter })}</span>
+                </div>
+              )}
+
+              <Button
+                type="submit"
+                data-testid="login-submit"
+                loading={submitting}
+                className="mt-1 h-10 rounded-lg"
+              >
+                {submitting ? t('login.signingIn') : t('login.submit')}
+              </Button>
+            </form>
+
+            <button
+              type="button"
+              onClick={() => setForgot(true)}
+              className="cursor-pointer rounded-sm text-sm font-medium text-primary underline-offset-4 hover:underline focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              data-testid="login-forgot-password"
             >
-              {submitting ? t('login.signingIn') : t('login.submit')}
-            </Button>
-          </form>
-
-          <p className="text-xs text-muted-foreground" data-testid="login-forgot-password">
-            <span className="font-semibold text-foreground">{t('login.forgotTitle')}</span>{' '}
-            {t('login.forgotBody')}
-          </p>
-        </CardContent>
-      </Card>
+              {t('login.forgotTitle')}
+            </button>
+          </CardContent>
+        </Card>
+      )}
     </AuthLayout>
   )
 }

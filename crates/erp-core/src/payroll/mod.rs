@@ -9,7 +9,7 @@ mod tax;
 
 use std::collections::HashMap;
 
-use chrono::{DateTime, Datelike, LocalResult, NaiveDate, TimeZone, Utc};
+use chrono::{DateTime, Datelike, NaiveDate, TimeZone, Utc};
 use chrono_tz::Tz;
 use rusqlite::{params, Connection, OptionalExtension};
 use rust_decimal::{Decimal, RoundingStrategy};
@@ -233,43 +233,10 @@ fn period_end_utc(period: &str) -> Result<i64, Failure> {
         .unwrap_or_default())
 }
 
-fn period_start_utc(conn: &Connection, period: &str) -> i64 {
-    let Some((year, month)) = parse_period(period) else {
-        return 0;
-    };
-    zoned_midnight_utc(conn, year, month)
-}
-
 fn region_tz(conn: &Connection) -> Tz {
     crate::region::timezone(conn)
         .parse()
         .unwrap_or(chrono_tz::Asia::Jakarta)
-}
-
-fn zoned_midnight_utc(conn: &Connection, year: i32, month: u32) -> i64 {
-    let tz = region_tz(conn);
-    let Some(naive) =
-        NaiveDate::from_ymd_opt(year, month, 1).and_then(|date| date.and_hms_opt(0, 0, 0))
-    else {
-        return 0;
-    };
-    match tz.from_local_datetime(&naive) {
-        LocalResult::Single(dt) => dt.timestamp(),
-        LocalResult::Ambiguous(first, second) => first.timestamp().min(second.timestamp()),
-        LocalResult::None => {
-            for minute in 1..=(24 * 60) {
-                let candidate = naive + chrono::Duration::minutes(minute);
-                match tz.from_local_datetime(&candidate) {
-                    LocalResult::Single(dt) => return dt.timestamp(),
-                    LocalResult::Ambiguous(first, second) => {
-                        return first.timestamp().min(second.timestamp())
-                    }
-                    LocalResult::None => {}
-                }
-            }
-            0
-        }
-    }
 }
 
 fn local_ymd(conn: &Connection, epoch: i64) -> (i32, u32, u32) {
@@ -283,8 +250,24 @@ fn local_ymd(conn: &Connection, epoch: i64) -> (i32, u32, u32) {
     }
 }
 
-fn local_day(conn: &Connection, epoch: i64) -> u32 {
-    local_ymd(conn, epoch).2
+/// The calendar day somebody joins or leaves. The staff form stores 05:00 UTC
+/// of the chosen day, whatever the company's time zone; other moments are read
+/// in that zone.
+fn employment_day(conn: &Connection, epoch: i64) -> NaiveDate {
+    let (year, month, day) = match DateTime::<Utc>::from_timestamp(epoch, 0) {
+        Some(utc) if epoch.rem_euclid(86_400) == 5 * 3_600 => (utc.year(), utc.month(), utc.day()),
+        _ => local_ymd(conn, epoch),
+    };
+    NaiveDate::from_ymd_opt(year, month, day).unwrap_or_default()
+}
+
+/// First and last calendar day of a period.
+fn period_days(period: &str) -> Option<(NaiveDate, NaiveDate)> {
+    let (year, month) = parse_period(period)?;
+    Some((
+        NaiveDate::from_ymd_opt(year, month, 1)?,
+        NaiveDate::from_ymd_opt(year, month, days_in_month(year, month))?,
+    ))
 }
 
 // ── Config ──────────────────────────────────────────────────────────────
@@ -1364,20 +1347,18 @@ fn read_run(conn: &Connection, id: &str) -> Result<Value, Failure> {
 }
 
 fn proration_of(conn: &Connection, employee: &Employee, period: &str) -> Option<(i64, i64)> {
-    let (year, month) = parse_period(period)?;
-    let days = i64::from(days_in_month(year, month));
-    let start = period_start_utc(conn, period);
-    let end = period_end_utc(period).ok()? + 86_400;
+    let (start, end) = period_days(period)?;
+    let days = i64::from(end.day());
     let mut first = 1_i64;
     let mut last = days;
-    if let Some(join) = employee.join_date {
-        if join >= start && join < end {
-            first = i64::from(local_day(conn, join));
+    if let Some(join) = employee.join_date.map(|at| employment_day(conn, at)) {
+        if join >= start && join <= end {
+            first = i64::from(join.day());
         }
     }
-    if let Some(leave) = employee.end_date {
-        if leave >= start && leave < end {
-            last = i64::from(local_day(conn, leave));
+    if let Some(leave) = employee.end_date.map(|at| employment_day(conn, at)) {
+        if leave >= start && leave <= end {
+            last = i64::from(leave.day());
         }
     }
     let worked = (last - first + 1).max(0);
@@ -1507,11 +1488,10 @@ fn is_final_period(conn: &Connection, employee: &Employee, period: &str) -> bool
     if period.ends_with("-12") {
         return true;
     }
-    let Some(end_date) = employee.end_date else {
+    let (Some(end_date), Some((start, end))) = (employee.end_date, period_days(period)) else {
         return false;
     };
-    end_date >= period_start_utc(conn, period)
-        && end_date <= period_end_utc(period).unwrap_or_default() + 86_400
+    (start..=end).contains(&employment_day(conn, end_date))
 }
 
 struct Computed {
@@ -1943,8 +1923,8 @@ fn create_run(conn: &Connection, now: i64, payload: &Value) -> Result<Value, Fai
     if clash.is_some() {
         return Err(Failure::Conflict("period_already_has_run".to_string()));
     }
-    let start = period_start_utc(conn, period);
-    let end = period_end_utc(period)? + 86_400;
+    let (start, end) =
+        period_days(period).ok_or_else(|| invalid(format!("invalid_period: {period}")))?;
     let mut statement = conn.prepare(&format!(
         "SELECT {EMPLOYEE_COLUMNS} FROM employees ORDER BY code ASC"
     ))?;
@@ -1956,8 +1936,12 @@ fn create_run(conn: &Connection, now: i64, payload: &Value) -> Result<Value, Fai
     }
     staff.retain(|employee| {
         employee.is_active
-            && employee.join_date.is_none_or(|join| join < end)
-            && employee.end_date.is_none_or(|leave| leave >= start)
+            && employee
+                .join_date
+                .is_none_or(|join| employment_day(conn, join) <= end)
+            && employee
+                .end_date
+                .is_none_or(|leave| employment_day(conn, leave) >= start)
     });
     if staff.is_empty() {
         return Err(invalid("no_active_employees"));
@@ -2125,7 +2109,8 @@ fn calculate_thr(conn: &Connection, payload: &Value) -> Result<Value, Failure> {
         .and_then(Value::as_str)
         .unwrap_or_default()
         .to_string();
-    let end = period_end_utc(&period)?;
+    let (_, end) =
+        period_days(&period).ok_or_else(|| invalid(format!("invalid_period: {period}")))?;
     let mut statement = conn.prepare(&format!("{LINE_SELECT} WHERE l.run_id = ?"))?;
     let rows = statement
         .query_map([run_id], line_row)?
@@ -2136,10 +2121,10 @@ fn calculate_thr(conn: &Connection, payload: &Value) -> Result<Value, Failure> {
         let employee = read_employee(&tx, &row.employee_id)?;
         let months: i64 = match employee.join_date {
             Some(join) => {
-                let (ay, am, ad) = local_ymd(conn, join);
-                let (by, bm, bd) = local_ymd(conn, end);
-                (i64::from(by) - i64::from(ay)) * 12 + (i64::from(bm) - i64::from(am))
-                    - if bd < ad { 1 } else { 0 }
+                let join = employment_day(conn, join);
+                i64::from(end.year() - join.year()) * 12 + i64::from(end.month())
+                    - i64::from(join.month())
+                    - i64::from(end.day() < join.day())
             }
             None => 12,
         };

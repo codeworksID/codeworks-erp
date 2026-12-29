@@ -2,7 +2,7 @@
  * Parity — CRM: stages, leads, deals, won-deal conversion, activities and
  * the personal `crmActivities` bell entry (plan crm-attendance).
  *
- * Covered, on both backends:
+ * Covered:
  *   - crm:listStages / saveStages: the four seeded stages, rename, reorder,
  *     add, deactivate, every refusal (unknown, duplicate, missing, unnamed,
  *     none active, stage in use);
@@ -22,7 +22,7 @@
  *   - notifications:list `crmActivities` is per caller;
  *   - the sign-in and admin gates, payload validation.
  */
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { BACKENDS, type Envelope, T0 } from './harness'
 import {
   ADMIN_WINDOW,
@@ -52,8 +52,6 @@ import {
   type Users,
   unauthenticated,
 } from './hr-kit'
-
-vi.mock('electron', async () => (await import('./electron-mock')).electronMock)
 
 const ID = expect.stringMatching(NANOID)
 

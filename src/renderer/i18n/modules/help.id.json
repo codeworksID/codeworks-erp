@@ -41,6 +41,8 @@
   "help.checklist.invoice.desc": "Tagih pelanggan; stok dan pembukuan diperbarui otomatis.",
   "help.checklist.backup.title": "Buat cadangan pertama",
   "help.checklist.backup.desc": "Data Anda ada di komputer ini, jadi simpan salinannya di tempat aman.",
+  "help.checklist.backupDone.title": "Cadangan pertama sudah ada",
+  "help.checklist.backupDone.desc": "Aplikasi membuatnya sendiri setiap malam. Simpan juga salinannya di tempat lain.",
   "help.shell.welcome.title": "Selamat datang",
   "help.shell.welcome.body": "Mari lihat-lihat sebentar. Gunakan tombol panah atau tombol di bawah, dan tekan Esc untuk keluar kapan saja.",
   "help.shell.nav.title": "Menu utama",

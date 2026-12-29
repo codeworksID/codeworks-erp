@@ -4,7 +4,7 @@
  * (reports:toPdf, reports:print) and the access rules of every reports:*
  * channel.
  *
- * Runs against the TypeScript backend (oracle) and the Rust port.
+ * Runs against the Rust core.
  *
  * The document reports (sales / purchases / PPN / e-Faktur) live in
  * reports-corners.test.ts.
@@ -21,7 +21,7 @@
  */
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import {
   ADMIN_WINDOW,
   DAY,
@@ -50,8 +50,6 @@ import {
   vendorBill,
   warehouse,
 } from './reports-kit'
-
-vi.mock('electron', async () => (await import('./host-kit')).hostElectronMock('reports'))
 
 const GUEST_WINDOW = 3
 const JAN = monthRange(2027, 1)
@@ -1110,7 +1108,7 @@ describe.each(BACKENDS)('reports ($name backend)', (backend) => {
   // ── reports:generalLedger ────────────────────────────────────────────────
 
   describe('reports:generalLedger', () => {
-    it('Kas in January: opening, running balance, same-instant order, totals', async () => {
+    it('Kas in January: opening, running balance, same-day order of entry, totals', async () => {
       await scenario()
       const res = await call(
         'reports:generalLedger',
@@ -1180,8 +1178,8 @@ describe.each(BACKENDS)('reports ($name backend)', (backend) => {
               '2500000.1235',
               '9500049.8766'
             ),
-            row('j-tieB', 1, local(2027, 1, 13), 'memo j-tieB', '200.0000', ZERO, '9500249.8766'),
-            row('j-tieA', 1, local(2027, 1, 13), 'memo j-tieA', '100.0000', ZERO, '9500349.8766'),
+            row('j-tieA', 1, local(2027, 1, 13), 'memo j-tieA', '100.0000', ZERO, '9500149.8766'),
+            row('j-tieB', 1, local(2027, 1, 13), 'memo j-tieB', '200.0000', ZERO, '9500349.8766'),
             row(
               'j-xfer',
               2,

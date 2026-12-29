@@ -6,9 +6,10 @@
  *   - ONE table of snapshots (newest first): local date/time, size, and per
  *     row a "Detail" toggle (file name, SHA-256, full path — technical, so
  *     hidden by default) and "Pulihkan" (restore, with confirmation).
- *   - Banner with the result of the last restore.
+ *   - Banner with the result of the last restore, and one that stays while
+ *     the latest backup failed or lacks a company.
  *
- * The nightly auto-rotation runs in main (src/main/backup/scheduler.ts).
+ * The nightly backup runs in the core (crates/erp-core/src/schedule.rs).
  */
 
 import { BackupIcon } from '@renderer/components/icons'
@@ -26,11 +27,19 @@ import { useT } from '@renderer/i18n/LocaleProvider'
 import { type FormatLocale, formatAmount, useFormatters } from '@renderer/lib/format'
 import { plainError } from '@renderer/lib/plainError'
 import { cn } from '@renderer/lib/utils'
-import type { SnapshotMeta } from '@shared/ipc'
-import { ChevronDown, ChevronRight, Download, FileUp, RotateCcw, Trash2 } from 'lucide-react'
+import type { BackupProblem, SnapshotMeta } from '@shared/ipc'
+import {
+  ChevronDown,
+  ChevronRight,
+  Download,
+  FileUp,
+  RotateCcw,
+  Trash2,
+  TriangleAlert,
+} from 'lucide-react'
 import { Fragment, useCallback, useEffect, useState } from 'react'
 import { OffsiteCard, RestoreFromFileDialog } from './OffsitePanel'
-import { RestoreBanner, RestoreConfirmDialog, snapshotFileName } from './RestorePanel'
+import { backupReason, RestoreBanner, RestoreConfirmDialog, snapshotFileName } from './RestorePanel'
 
 /** Human-readable size with locale decimals ("41,0 KB" in id, "41.0 KB" in en). */
 export function formatBytes(bytes: number, locale: FormatLocale = 'id'): string {
@@ -46,11 +55,40 @@ export function formatBytes(bytes: number, locale: FormatLocale = 'id'): string 
   return `${formatAmount(value.toFixed(1), locale, 1)} ${unit}`
 }
 
+/** Stays until a complete backup is made. */
+function BackupProblemBanner({ problem }: { problem: BackupProblem }) {
+  const t = useT()
+  const f = useFormatters()
+  const ts = f.dateTime(problem.at)
+  return (
+    <div
+      className="flex items-start gap-2 rounded-md border border-destructive/40 bg-destructive/5 px-4 py-3 text-sm"
+      data-testid="backup-problem"
+      role="alert"
+    >
+      <TriangleAlert className="mt-0.5 h-4 w-4 shrink-0 text-destructive" aria-hidden />
+      <div>
+        <p className="font-medium">
+          {problem.reason
+            ? t('backup.problem.failedTitle', { ts })
+            : t('backup.problem.missingTitle', { names: (problem.missing ?? []).join(', ') })}
+        </p>
+        <p className="mt-1 text-muted-foreground">
+          {problem.reason
+            ? `${backupReason(t, problem.reason)} ${t('backup.problem.failedBody')}`
+            : t('backup.problem.missingBody', { ts })}
+        </p>
+      </div>
+    </div>
+  )
+}
+
 export function BackupPage() {
   const t = useT()
   const f = useFormatters()
   const { toast } = useOptionalToast() ?? {}
   const [snapshots, setSnapshots] = useState<readonly SnapshotMeta[]>([])
+  const [problem, setProblem] = useState<BackupProblem | null>(null)
   const [loading, setLoading] = useState(true)
   const [backingUp, setBackingUp] = useState(false)
   const [pruning, setPruning] = useState(false)
@@ -62,7 +100,10 @@ export function BackupPage() {
     setLoading(true)
     try {
       const res = await window.api.listBackups({})
-      if (res.ok) setSnapshots(res.snapshots)
+      if (res.ok) {
+        setSnapshots(res.snapshots)
+        setProblem(res.problem ?? null)
+      }
     } catch {
       // Keep the previous list; the empty state covers the first call.
     } finally {
@@ -79,11 +120,22 @@ export function BackupPage() {
     try {
       const res = await window.api.createBackupNow({})
       if (res.ok) {
-        toast?.({ title: t('backup.success'), description: res.meta.path })
-        await refreshList()
+        const missing = res.meta.missing ?? []
+        toast?.(
+          missing.length > 0
+            ? {
+                title: t('backup.savedWithout', { names: missing.join(', ') }),
+                variant: 'destructive',
+              }
+            : { title: t('backup.success'), description: res.meta.path }
+        )
       } else {
-        toast?.({ title: t('backup.failed', { reason: res.reason }), variant: 'destructive' })
+        toast?.({
+          title: t('backup.failed', { reason: backupReason(t, res.reason) }),
+          variant: 'destructive',
+        })
       }
+      await refreshList()
     } catch (err) {
       const reason = plainError(err)
       toast?.({ title: t('backup.failed', { reason }), variant: 'destructive' })
@@ -156,6 +208,7 @@ export function BackupPage() {
       </header>
 
       <RestoreBanner />
+      {problem && <BackupProblemBanner problem={problem} />}
 
       <div className="grid gap-3 sm:grid-cols-3">
         <Card>
@@ -182,12 +235,12 @@ export function BackupPage() {
 
       <OffsiteCard onCopied={() => void refreshList()} />
 
-      <Card className="flex min-h-0 flex-col">
+      <Card>
         <CardHeader>
           <CardTitle className="text-base">{t('backup.page.listTitle')}</CardTitle>
           <CardDescription>{t('backup.page.listDesc')}</CardDescription>
         </CardHeader>
-        <CardContent className="min-h-0">
+        <CardContent>
           {loading ? (
             <p
               className="rounded-md border border-dashed px-4 py-6 text-center text-sm text-muted-foreground"
@@ -228,6 +281,14 @@ export function BackupPage() {
                             {idx === 0 && (
                               <span className="ml-2 rounded bg-primary/10 px-1.5 py-0.5 text-[0.6875rem] font-medium text-primary">
                                 {t('backup.page.newest')}
+                              </span>
+                            )}
+                            {s.missing && s.missing.length > 0 && (
+                              <span
+                                className="ml-2 rounded bg-destructive/10 px-1.5 py-0.5 text-[0.6875rem] font-medium text-destructive"
+                                data-testid={`backup-missing-${idx + 1}`}
+                              >
+                                {t('backup.page.without', { names: s.missing.join(', ') })}
                               </span>
                             )}
                           </td>

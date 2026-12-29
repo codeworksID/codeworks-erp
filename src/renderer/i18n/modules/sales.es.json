@@ -555,5 +555,13 @@
   "projects.form.pph42@world": "Impuesto retenido por el cliente %",
   "projects.form.pph42Hint@world": "Escriba 0 si el cliente paga el importe completo.",
   "projects.wh.pph42@world": "Impuesto retenido",
-  "projects.wh.hint42@world": "Si el cliente retiene el impuesto y paga el resto, regístrelo aquí: la factura queda saldada. Conserve el comprobante de retención."
+  "projects.wh.hint42@world": "Si el cliente retiene el impuesto y paga el resto, regístrelo aquí: la factura queda saldada. Conserve el comprobante de retención.",
+  "sales.creditNote.taxFromInvoice": "(igual que la factura)",
+  "sales.progress.partly_delivered": "Entregado en parte",
+  "sales.progress.delivered": "Entregado, sin facturar",
+  "sales.progress.partly_invoiced": "Facturado en parte",
+  "sales.progress.services_left": "Servicios sin facturar",
+  "sales.detail.invoiceDelivery": "Crear factura de {number}",
+  "sales.detail.deliveryInvoiced": "Factura guardada como borrador",
+  "sales.detail.openDeliveries": "Abrir notas de entrega"
 }

@@ -2,7 +2,7 @@
  * Parity — tax presets and tax codes (taxes:*), and tax codes / prices
  * that include tax on documents (plan global-ready, design D4 / D5).
  *
- * Runs against the TypeScript backend (oracle) and the Rust port.
+ * Runs against the Rust core.
  *
  * Covered:
  *   - taxes:presets: the 16 presets in order, every code name and rate;
@@ -19,7 +19,7 @@
  * The clock is frozen at T0 (2027-01-15T08:00:00Z), so ID-region document
  * numbers end in /2027 and invoices of customer A fall due at T0 + 30 days.
  */
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { ADMIN_WINDOW, STAFF_WINDOW, signInBoth } from './fixtures'
 import { BACKENDS, type Envelope, T0 } from './harness'
 import {
@@ -59,8 +59,6 @@ import {
   taxSettings,
   US_REGION,
 } from './taxes-kit'
-
-vi.mock('electron', async () => (await import('./electron-mock')).electronMock)
 
 const GUEST_WINDOW = 3
 

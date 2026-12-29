@@ -40,13 +40,16 @@ pub fn open(db_path: &str) -> Result<Connection, CoreError> {
     Ok(Connection::open(db_path)?)
 }
 
-/// Apply the pragma trio in the order the TypeScript connection uses.
+/// Write-ahead log, foreign keys, and every commit on the disk before it is
+/// answered. With `NORMAL` a power cut could take back the last saves; `FULL`
+/// costs a few milliseconds per save (measured on an SSD: 3 to 7 for posting
+/// an invoice or a cashier sale, 60 for importing 1,000 rows).
 pub fn apply_pragmas(conn: &Connection) -> Result<(), CoreError> {
     // `journal_mode` returns a row, so it must go through pragma_update rather
     // than execute().
     conn.pragma_update(None, "journal_mode", "WAL")?;
     conn.pragma_update(None, "foreign_keys", "ON")?;
-    conn.pragma_update(None, "synchronous", "NORMAL")?;
+    conn.pragma_update(None, "synchronous", "FULL")?;
     Ok(())
 }
 

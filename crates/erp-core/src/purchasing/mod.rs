@@ -23,6 +23,7 @@ use crate::inventory::{self, InvError, StockMoveInput};
 use crate::jsfmt;
 use crate::masters;
 use crate::money;
+use crate::order_progress::{self, PURCHASE};
 use crate::party_summary;
 use crate::region;
 use crate::sequences;
@@ -34,12 +35,13 @@ const UNLIMITED_ROWS: i64 = -1;
 
 const PO_SELECT: &str = "d.id, d.document_number, d.supplier_id, p.name AS supplier_name, \
      d.currency_code, d.fx_rate_locked_at, d.subtotal, d.tax_amount, d.total, d.status, \
-     d.issued_at_utc, d.deleted_at, d.created_at, d.updated_at";
+     d.issued_at_utc, d.deleted_at, d.created_at, d.updated_at, d.prices_include_tax";
 const PO_FROM: &str = "purchase_orders d LEFT JOIN suppliers p ON p.id = d.supplier_id";
 const BILL_SELECT: &str = "d.id, d.document_number, d.supplier_id, p.name AS supplier_name, \
      d.purchase_order_id, d.currency_code, d.fx_rate_locked_at, d.fx_rate_locked, d.subtotal, \
      d.tax_amount, d.total, d.status, d.issued_at_utc, d.posted_at_utc, d.due_at_utc, \
-     d.voided_at_utc, d.deleted_at, d.created_at, d.updated_at, d.prices_include_tax";
+     d.voided_at_utc, d.deleted_at, d.created_at, d.updated_at, d.prices_include_tax, \
+     d.goods_receipt_id";
 const BILL_FROM: &str = "vendor_bills d LEFT JOIN suppliers p ON p.id = d.supplier_id";
 const LINE_COLUMNS: &str = "id, vendor_bill_id, item_id, qty, unit_cost, line_total, tax_rate, \
      tax_code_id, currency_code, fx_rate_locked_at";
@@ -150,6 +152,7 @@ pub(crate) struct PoRow {
     pub fx_rate_locked_at: Option<i64>,
     pub subtotal: String,
     pub tax_amount: String,
+    pub prices_include_tax: i64,
     pub total: String,
     pub status: String,
     pub issued_at_utc: Option<i64>,
@@ -164,6 +167,7 @@ pub(crate) struct BillRow {
     pub supplier_id: String,
     pub supplier_name: Option<String>,
     pub purchase_order_id: Option<String>,
+    pub goods_receipt_id: Option<String>,
     pub currency_code: String,
     pub fx_rate_locked_at: Option<i64>,
     pub fx_rate_locked: String,
@@ -224,6 +228,7 @@ fn po_from_row(row: &rusqlite::Row) -> rusqlite::Result<PoRow> {
         deleted_at: row.get(11)?,
         created_at: row.get(12)?,
         updated_at: row.get(13)?,
+        prices_include_tax: row.get(14)?,
     })
 }
 
@@ -249,6 +254,7 @@ fn bill_from_row(row: &rusqlite::Row) -> rusqlite::Result<BillRow> {
         created_at: row.get(17)?,
         updated_at: row.get(18)?,
         prices_include_tax: row.get(19)?,
+        goods_receipt_id: row.get(20)?,
     })
 }
 
@@ -365,39 +371,62 @@ fn po_lines(conn: &Connection, po_id: &str) -> PResult<Vec<Value>> {
 
 // ── Shapes ──────────────────────────────────────────────────────────────
 
-fn with_prices_include_tax(shape: Value, flag: i64) -> Value {
-    if flag != 1 {
-        return shape;
-    }
+/// Rebuild an object with one more key right after `after`.
+fn with_key_after(shape: Value, after: &str, key: &str, value: Value) -> Value {
     let Value::Object(map) = shape else {
         return shape;
     };
     let mut out = serde_json::Map::new();
-    for (key, value) in map {
-        let after = key == "taxAmount";
-        out.insert(key, value);
-        if after {
-            out.insert("pricesIncludeTax".to_string(), Value::Bool(true));
+    for (name, existing) in map {
+        let here = name == after;
+        out.insert(name, existing);
+        if here {
+            out.insert(key.to_string(), value.clone());
         }
     }
     Value::Object(out)
 }
 
+fn with_prices_include_tax(shape: Value, flag: i64) -> Value {
+    if flag != 1 {
+        return shape;
+    }
+    with_key_after(shape, "taxAmount", "pricesIncludeTax", Value::Bool(true))
+}
+
 fn po_shape(row: &PoRow) -> Value {
-    json!({
-        "id": row.id,
-        "documentNumber": row.document_number,
-        "supplierId": row.supplier_id,
-        "supplierName": row.supplier_name,
-        "currencyCode": row.currency_code,
-        "fxRateLockedAt": row.fx_rate_locked_at,
-        "subtotal": row.subtotal,
-        "taxAmount": row.tax_amount,
-        "total": row.total,
-        "status": row.status,
-        "issuedAtUtc": row.issued_at_utc,
-        "createdAt": row.created_at,
-        "updatedAt": row.updated_at,
+    with_prices_include_tax(
+        json!({
+            "id": row.id,
+            "documentNumber": row.document_number,
+            "supplierId": row.supplier_id,
+            "supplierName": row.supplier_name,
+            "currencyCode": row.currency_code,
+            "fxRateLockedAt": row.fx_rate_locked_at,
+            "subtotal": row.subtotal,
+            "taxAmount": row.tax_amount,
+            "total": row.total,
+            "status": row.status,
+            "issuedAtUtc": row.issued_at_utc,
+            "createdAt": row.created_at,
+            "updatedAt": row.updated_at,
+        }),
+        row.prices_include_tax,
+    )
+}
+
+/// `po_shape` plus `progress` while an open order is part-way through its
+/// goods receipts; absent before the first receipt and once it is billed.
+fn po_shape_with_progress(conn: &Connection, row: &PoRow) -> PResult<Value> {
+    let shape = po_shape(row);
+    if row.status != "sent" && row.status != "confirmed" {
+        return Ok(shape);
+    }
+    let progress =
+        order_progress::progress(conn, &PURCHASE, &row.id).map_err(|error| core_message(&error))?;
+    Ok(match progress {
+        Some(progress) => with_key_after(shape, "status", "progress", json!(progress)),
+        None => shape,
     })
 }
 
@@ -492,7 +521,7 @@ pub(crate) fn bill_shape(conn: &Connection, row: &BillRow) -> PResult<Value> {
     } else {
         money_string(&open_base)
     };
-    Ok(with_prices_include_tax(
+    let shape = with_prices_include_tax(
         json!({
             "id": row.id,
             "documentNumber": row.document_number,
@@ -520,7 +549,16 @@ pub(crate) fn bill_shape(conn: &Connection, row: &BillRow) -> PResult<Value> {
             "updatedAt": row.updated_at,
         }),
         row.prices_include_tax,
-    ))
+    );
+    Ok(match &row.goods_receipt_id {
+        Some(receipt_id) => with_key_after(
+            shape,
+            "purchaseOrderId",
+            "goodsReceiptId",
+            json!(receipt_id),
+        ),
+        None => shape,
+    })
 }
 
 // ── Guarded updates / audit ─────────────────────────────────────────────
@@ -796,23 +834,126 @@ fn resolve_po_totals(
     })
 }
 
-fn replace_po_lines(
+/// A stored order line and what its goods receipts (drafts too) took of it.
+struct StoredPoLine {
+    id: String,
+    item_id: Option<String>,
+    sku: String,
+    received: Decimal,
+}
+
+fn stored_po_lines(conn: &Connection, po_id: &str) -> PResult<Vec<StoredPoLine>> {
+    let mut statement = conn
+        .prepare(
+            "SELECT l.id, l.item_id, coalesce(i.sku, ''), \
+                    (SELECT group_concat(gl.qty, ' ') FROM goods_receipt_lines gl \
+                     JOIN goods_receipts g ON g.id = gl.goods_receipt_id \
+                     WHERE gl.purchase_order_line_id = l.id AND g.deleted_at IS NULL \
+                       AND g.status <> 'void') \
+             FROM purchase_order_lines l LEFT JOIN items i ON i.id = l.item_id \
+             WHERE l.purchase_order_id = ? ORDER BY l.sort_order ASC",
+        )
+        .map_err(|error| sqlite_message(&error))?;
+    let rows = statement
+        .query_map(params![po_id], |row| {
+            Ok((
+                row.get(0)?,
+                row.get(1)?,
+                row.get(2)?,
+                row.get::<_, Option<String>>(3)?,
+            ))
+        })
+        .map_err(|error| sqlite_message(&error))?;
+    let mut out = Vec::new();
+    for row in rows {
+        let (id, item_id, sku, taken) = row.map_err(|error| sqlite_message(&error))?;
+        let mut received = zero();
+        for qty in taken.unwrap_or_default().split_whitespace() {
+            received = plus20(received, dec(qty)?);
+        }
+        out.push(StoredPoLine {
+            id,
+            item_id,
+            sku,
+            received,
+        });
+    }
+    Ok(out)
+}
+
+/// The stored line each new line continues, so receipts keep pointing at it:
+/// the one it names, else the next free one with the same item.
+fn match_po_lines(
+    stored: &[StoredPoLine],
+    ids: &[Option<String>],
+    lines: &[(PurchaseOrderLineInput, String)],
+) -> Vec<Option<usize>> {
+    let mut used = vec![false; stored.len()];
+    let mut matched: Vec<Option<usize>> = vec![None; lines.len()];
+    for (index, id) in ids.iter().enumerate().take(lines.len()) {
+        let found = id
+            .as_ref()
+            .and_then(|id| stored.iter().position(|line| line.id == *id));
+        if let Some(at) = found.filter(|at| !used[*at]) {
+            used[at] = true;
+            matched[index] = Some(at);
+        }
+    }
+    for (index, (line, _)) in lines.iter().enumerate() {
+        if matched[index].is_some() || line.item_id.is_none() {
+            continue;
+        }
+        let found = (0..stored.len()).find(|at| !used[*at] && stored[*at].item_id == line.item_id);
+        if let Some(at) = found {
+            used[at] = true;
+            matched[index] = Some(at);
+        }
+    }
+    matched
+}
+
+/// Write the lines of an order. `ids` names the stored line each one
+/// continues, where the caller knows it. A line with received goods keeps its
+/// item and at least the received quantity.
+fn save_po_lines(
     conn: &Connection,
     po_id: &str,
+    ids: &[Option<String>],
     lines: &[(PurchaseOrderLineInput, String)],
 ) -> PResult<()> {
-    conn.execute(
-        "DELETE FROM purchase_order_lines WHERE purchase_order_id = ?",
-        params![po_id],
-    )
-    .map_err(|error| sqlite_message(&error))?;
+    let stored = stored_po_lines(conn, po_id)?;
+    let matched = match_po_lines(&stored, ids, lines);
+    for (at, old) in stored.iter().enumerate() {
+        let new = matched
+            .iter()
+            .position(|found| *found == Some(at))
+            .map(|index| &lines[index].0);
+        if old.received > zero() {
+            let Some(new) = new.filter(|new| new.item_id == old.item_id) else {
+                return Err(format!("order_line_received: {}", old.sku));
+            };
+            if dec(&new.qty)? < old.received {
+                return Err(format!(
+                    "order_qty_below_received: {} {} < {}",
+                    old.sku,
+                    money_string(&dec(&new.qty)?),
+                    money_string(&old.received)
+                ));
+            }
+        }
+        conn.execute(
+            "DELETE FROM purchase_order_lines WHERE id = ?",
+            params![old.id],
+        )
+        .map_err(|error| sqlite_message(&error))?;
+    }
     for (index, (line, line_total)) in lines.iter().enumerate() {
         conn.execute(
             "INSERT INTO purchase_order_lines
              (id, purchase_order_id, item_id, description, qty, unit_price, tax_rate, tax_code_id, line_total, sort_order)
              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             params![
-                nanoid::nanoid!(),
+                matched[index].map_or_else(|| nanoid::nanoid!(), |at| stored[at].id.clone()),
                 po_id,
                 line.item_id,
                 line.description,
@@ -898,8 +1039,8 @@ pub(crate) fn create_purchase_order_in_tx(
         .map_err(|error| core_message(&error))?;
     tx.execute(
             "INSERT INTO purchase_orders
-             (id, document_number, supplier_id, currency_code, fx_rate_locked_at, subtotal, tax_amount, total, status, issued_at_utc, created_by_user_id, created_at, updated_at)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'draft', ?, ?, ?, ?)",
+             (id, document_number, supplier_id, currency_code, fx_rate_locked_at, subtotal, tax_amount, prices_include_tax, total, status, issued_at_utc, created_by_user_id, created_at, updated_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'draft', ?, ?, ?, ?)",
             params![
                 id,
                 document_number,
@@ -908,6 +1049,7 @@ pub(crate) fn create_purchase_order_in_tx(
                 input.fx_rate_locked_at,
                 totals.subtotal,
                 totals.tax_amount,
+                if input.prices_include_tax { 1 } else { 0 },
                 totals.total,
                 issued_at,
                 actor,
@@ -917,7 +1059,7 @@ pub(crate) fn create_purchase_order_in_tx(
         )
         .map_err(|error| sqlite_message(&error))?;
     if let Some(lines) = &totals.lines {
-        replace_po_lines(tx, &id, lines)?;
+        save_po_lines(tx, &id, &[], lines)?;
     }
 
     let row = read_po(tx, &id)?.ok_or_else(|| format!("purchase_order_not_found: {id}"))?;
@@ -1032,16 +1174,30 @@ fn update_purchase_order(
         opt_text(payload, "currencyCode").unwrap_or_else(|| before.currency_code.clone());
     let issued_at = opt_int(payload, "issuedAtUtc").or(before.issued_at_utc);
     let before_lines = po_lines(conn, &id)?;
-    let lines: Option<Vec<PurchaseOrderLineInput>> = payload
-        .get("lines")
-        .and_then(Value::as_array)
-        .map(|items| items.iter().map(po_line_input).collect());
-    let legacy_subtotal = opt_text(payload, "subtotal");
-    let legacy_total = opt_text(payload, "total");
     let prices_include_tax = payload
         .get("pricesIncludeTax")
         .and_then(Value::as_bool)
-        .unwrap_or(false);
+        .unwrap_or(before.prices_include_tax == 1);
+    let raw_lines = payload.get("lines").and_then(Value::as_array).or_else(|| {
+        // The flag alone changes what the stored lines add up to.
+        let flipped = prices_include_tax != (before.prices_include_tax == 1);
+        Some(&before_lines).filter(|lines| flipped && !lines.is_empty())
+    });
+    let lines: Option<Vec<PurchaseOrderLineInput>> =
+        raw_lines.map(|items| items.iter().map(po_line_input).collect());
+    let line_ids: Vec<Option<String>> = raw_lines
+        .map(|items| items.iter().map(|line| opt_text(line, "id")).collect())
+        .unwrap_or_default();
+    let has_receipts = order_has_receipts(conn, &id)?;
+    if has_receipts && (supplier_id != before.supplier_id || currency_code != before.currency_code)
+    {
+        return Err(
+            "order_party_received: supplier and currency are fixed once goods were received"
+                .to_string(),
+        );
+    }
+    let legacy_subtotal = opt_text(payload, "subtotal");
+    let legacy_total = opt_text(payload, "total");
 
     let transaction = conn
         .unchecked_transaction()
@@ -1095,13 +1251,14 @@ fn update_purchase_order(
     guarded(
         &transaction,
         "UPDATE purchase_orders SET supplier_id = ?, currency_code = ?, subtotal = ?, \
-         tax_amount = ?, total = ?, issued_at_utc = ?, updated_at = ? \
+         tax_amount = ?, prices_include_tax = ?, total = ?, issued_at_utc = ?, updated_at = ? \
          WHERE id = ? AND status = ? AND deleted_at IS NULL",
         vec![
             SqlValue::Text(supplier_id.clone()),
             SqlValue::Text(currency_code.clone()),
             SqlValue::Text(totals.subtotal.clone()),
             SqlValue::Text(totals.tax_amount.clone()),
+            SqlValue::Integer(if prices_include_tax { 1 } else { 0 }),
             SqlValue::Text(totals.total.clone()),
             issued_at.map_or(SqlValue::Null, SqlValue::Integer),
             SqlValue::Integer(now),
@@ -1112,7 +1269,10 @@ fn update_purchase_order(
         &id,
     )?;
     if let Some(lines) = &totals.lines {
-        replace_po_lines(&transaction, &id, lines)?;
+        save_po_lines(&transaction, &id, &line_ids, lines)?;
+    }
+    if has_receipts {
+        sync_order(&transaction, &id, now)?;
     }
     transaction
         .commit()
@@ -1198,10 +1358,10 @@ fn delete_purchase_order(
 }
 
 fn get_purchase_order(conn: &Connection, id: &str) -> PResult<Option<Value>> {
-    let row = read_po(conn, id)?;
-    Ok(row
+    read_po(conn, id)?
         .filter(|row| row.deleted_at.is_none())
-        .map(|row| po_shape(&row)))
+        .map(|row| po_shape_with_progress(conn, &row))
+        .transpose()
 }
 
 fn list_purchase_orders(conn: &Connection, now: i64, payload: &Value) -> PResult<Value> {
@@ -1237,7 +1397,7 @@ fn list_purchase_orders(conn: &Connection, now: i64, payload: &Value) -> PResult
     let mut out = Vec::with_capacity(rows.len());
     for row in rows {
         out.push(with_lines(
-            po_shape(&row),
+            po_shape_with_progress(conn, &row)?,
             Value::Array(po_lines(conn, &row.id)?),
         ));
     }
@@ -1329,7 +1489,7 @@ fn default_due_at(conn: &Connection, supplier_id: &str, issued_at: i64) -> PResu
     Ok(issued_at + days * SECONDS_PER_DAY)
 }
 
-fn bill_totals(
+pub(crate) fn bill_totals(
     conn: &Connection,
     currency: &str,
     lines: &[CreateVendorBillLineInput],
@@ -1407,6 +1567,11 @@ fn consume_purchase_order(
             "purchase_order_currency_mismatch: bill currency differs from the PO".to_string(),
         );
     }
+    let open = ["sent", "confirmed"].contains(&po.status.as_str());
+    if open && order_has_receipts(conn, po_id)? {
+        // Only its services are left for this bill; `sync_order` decides.
+        return Ok(());
+    }
     if po.status != "confirmed" {
         return Err(format!("invalid_status_transition: {} → billed", po.status));
     }
@@ -1420,49 +1585,34 @@ fn consume_purchase_order(
     )
 }
 
-fn release_purchase_order(
+/// Goods of an order that has receipts are billed from those receipts; a bill
+/// made straight from such an order may only carry services.
+fn assert_receipts_allow(
     conn: &Connection,
     po_id: &str,
-    except_bill: &str,
-    now: i64,
+    lines: &[CreateVendorBillLineInput],
 ) -> PResult<()> {
-    let other: Option<String> = conn
-        .query_row(
-            "SELECT id FROM vendor_bills WHERE purchase_order_id = ? AND id <> ? \
-             AND deleted_at IS NULL AND status <> 'void' LIMIT 1",
-            params![po_id, except_bill],
-            |row| row.get(0),
-        )
-        .optional()
-        .map_err(|error| sqlite_message(&error))?;
-    if other.is_some() {
+    if !order_has_receipts(conn, po_id)? {
         return Ok(());
     }
-    conn.execute(
-        "UPDATE purchase_orders SET status = 'confirmed', updated_at = ? \
-         WHERE id = ? AND status = 'billed'",
-        params![now, po_id],
-    )
-    .map_err(|error| sqlite_message(&error))?;
+    for line in lines {
+        if !is_service_item(conn, &line.item_id)? {
+            return Err(
+                "purchase_order_has_receipts: bill the order through its goods receipts"
+                    .to_string(),
+            );
+        }
+    }
     Ok(())
 }
 
-fn assert_no_receipts(conn: &Connection, po_id: &str) -> PResult<()> {
-    let found: Option<String> = conn
-        .query_row(
-            "SELECT id FROM goods_receipts WHERE purchase_order_id = ? \
-             AND status IN ('received','billed') AND deleted_at IS NULL LIMIT 1",
-            params![po_id],
-            |row| row.get(0),
-        )
-        .optional()
-        .map_err(|error| sqlite_message(&error))?;
-    if found.is_some() {
-        return Err(
-            "purchase_order_has_receipts: bill the order through its goods receipts".to_string(),
-        );
-    }
-    Ok(())
+fn order_has_receipts(conn: &Connection, po_id: &str) -> PResult<bool> {
+    order_progress::has_notes(conn, &PURCHASE, po_id).map_err(|error| core_message(&error))
+}
+
+/// Recompute whether an order counts as billed.
+pub(crate) fn sync_order(conn: &Connection, po_id: &str, now: i64) -> PResult<()> {
+    order_progress::sync(conn, &PURCHASE, po_id, now).map_err(|error| core_message(&error))
 }
 
 pub(crate) fn create_vendor_bill(
@@ -1481,13 +1631,35 @@ pub(crate) fn create_vendor_bill(
     Ok(shape)
 }
 
-/// Create a draft vendor bill in the caller's transaction, so a goods receipt
-/// can link the bill and flip itself to `billed` as one atomic write.
+/// Create a draft vendor bill in the caller's transaction.
 pub(crate) fn create_vendor_bill_in_tx(
     tx: &Transaction,
     now: i64,
     ctx_actor: Option<&str>,
     input: &CreateVendorBillInput,
+) -> PResult<Value> {
+    insert_vendor_bill(tx, now, ctx_actor, input, None)
+}
+
+/// Create the draft bill of a goods receipt, linked to the receipt and to its
+/// order. The receipt flips itself to `billed` in the same transaction and
+/// then calls [`sync_order`].
+pub(crate) fn create_receipt_bill_in_tx(
+    tx: &Transaction,
+    now: i64,
+    ctx_actor: Option<&str>,
+    input: &CreateVendorBillInput,
+    receipt_id: &str,
+) -> PResult<Value> {
+    insert_vendor_bill(tx, now, ctx_actor, input, Some(receipt_id))
+}
+
+fn insert_vendor_bill(
+    tx: &Transaction,
+    now: i64,
+    ctx_actor: Option<&str>,
+    input: &CreateVendorBillInput,
+    receipt_id: Option<&str>,
 ) -> PResult<Value> {
     if input.lines.is_empty() {
         return Err("vendor_bill_has_no_lines".to_string());
@@ -1527,8 +1699,12 @@ pub(crate) fn create_vendor_bill_in_tx(
         Some(due) => due,
         None => default_due_at(tx, &input.supplier_id, issued_at)?,
     };
-    if let Some(po_id) = &input.purchase_order_id {
-        assert_no_receipts(tx, po_id)?;
+    if let Some(po_id) = input
+        .purchase_order_id
+        .as_ref()
+        .filter(|_| receipt_id.is_none())
+    {
+        assert_receipts_allow(tx, po_id, &lines)?;
         consume_purchase_order(tx, po_id, &input.supplier_id, &input.currency_code, now)?;
     }
     let fx_rate_locked = resolve_locked_rate(
@@ -1549,13 +1725,14 @@ pub(crate) fn create_vendor_bill_in_tx(
         .map_err(|error| core_message(&error))?;
     tx.execute(
             "INSERT INTO vendor_bills
-             (id, document_number, supplier_id, purchase_order_id, currency_code, fx_rate_locked_at, fx_rate_locked, subtotal, tax_amount, prices_include_tax, total, status, issued_at_utc, posted_at_utc, due_at_utc, deleted_at, created_by_user_id, created_at, updated_at)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'draft', ?, NULL, ?, NULL, ?, ?, ?)",
+             (id, document_number, supplier_id, purchase_order_id, goods_receipt_id, currency_code, fx_rate_locked_at, fx_rate_locked, subtotal, tax_amount, prices_include_tax, total, status, issued_at_utc, posted_at_utc, due_at_utc, deleted_at, created_by_user_id, created_at, updated_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'draft', ?, NULL, ?, NULL, ?, ?, ?)",
             params![
                 id,
                 document_number,
                 input.supplier_id,
                 input.purchase_order_id,
+                receipt_id,
                 input.currency_code,
                 fx_rate_locked_at,
                 fx_rate_locked,
@@ -1579,6 +1756,15 @@ pub(crate) fn create_vendor_bill_in_tx(
         &lines,
         &totals,
     )?;
+    if let Some(po_id) = input
+        .purchase_order_id
+        .as_ref()
+        .filter(|_| receipt_id.is_none())
+    {
+        if order_has_receipts(tx, po_id)? {
+            sync_order(tx, po_id, now)?;
+        }
+    }
 
     let row = read_bill(tx, &id)?.ok_or_else(|| format!("vendor_bill_not_found: {id}"))?;
     let shape = bill_shape(tx, &row)?;
@@ -1626,6 +1812,8 @@ fn update_vendor_bill(
     let currency_code =
         opt_text(payload, "currencyCode").unwrap_or_else(|| before.currency_code.clone());
     let po_id = match payload.get("purchaseOrderId") {
+        // The bill of a goods receipt belongs to the receipt's order.
+        _ if before.goods_receipt_id.is_some() => before.purchase_order_id.clone(),
         None => before.purchase_order_id.clone(),
         Some(Value::Null) => None,
         Some(Value::String(value)) => Some(value.clone()),
@@ -1671,9 +1859,6 @@ fn update_vendor_bill(
             .map_err(|error| core_message(&error))?;
     }
     if po_id != before.purchase_order_id {
-        if let Some(old) = &before.purchase_order_id {
-            release_purchase_order(&transaction, old, &bill_id, now)?;
-        }
         if let Some(new_po) = &po_id {
             consume_purchase_order(&transaction, new_po, &supplier_id, &currency_code, now)?;
         }
@@ -1694,6 +1879,9 @@ fn update_vendor_bill(
                 }
             }
         }
+    }
+    if let Some(po_id) = po_id.as_ref().filter(|_| before.goods_receipt_id.is_none()) {
+        assert_receipts_allow(&transaction, po_id, &lines)?;
     }
     let relock = currency_code != before.currency_code || explicit_fx.is_some();
     let fx_rate_locked = if relock {
@@ -1783,6 +1971,16 @@ fn update_vendor_bill(
         &lines,
         &totals,
     )?;
+    if po_id != before.purchase_order_id {
+        if let Some(old) = &before.purchase_order_id {
+            sync_order(&transaction, old, now)?;
+        }
+    }
+    if let Some(po_id) = &po_id {
+        if order_has_receipts(&transaction, po_id)? {
+            sync_order(&transaction, po_id, now)?;
+        }
+    }
     transaction
         .commit()
         .map_err(|error| sqlite_message(&error))?;
@@ -1847,10 +2045,10 @@ fn delete_vendor_bill(
         "vendor_bill",
         bill_id,
     )?;
-    if let Some(po_id) = &before.purchase_order_id {
-        release_purchase_order(&transaction, po_id, bill_id, now)?;
-    }
     release_receipt(&transaction, bill_id, now)?;
+    if let Some(po_id) = &before.purchase_order_id {
+        sync_order(&transaction, po_id, now)?;
+    }
     stock_lots::clear_document_lots(&transaction, "vendor_bill", bill_id)
         .map_err(|error| stock_error(InvError::from_stock_lot(error)))?;
     transaction
@@ -1872,18 +2070,6 @@ fn delete_vendor_bill(
         Some(before_shape),
         None,
     )
-}
-
-fn receipt_of(conn: &Connection, bill_id: &str) -> PResult<Option<String>> {
-    let row: Option<Option<String>> = conn
-        .query_row(
-            "SELECT goods_receipt_id FROM vendor_bills WHERE id = ?",
-            params![bill_id],
-            |row| row.get(0),
-        )
-        .optional()
-        .map_err(|error| sqlite_message(&error))?;
-    Ok(row.flatten())
 }
 
 fn received_value(conn: &Connection, receipt_id: &str, lines: &[BillLineRow]) -> PResult<Decimal> {
@@ -1971,18 +2157,54 @@ fn post_vendor_bill(
         .map_err(|error| sqlite_message(&error))?;
     let warehouse =
         commerce::default_warehouse_id(&transaction, now).map_err(|error| core_message(&error))?;
-    let receipt = receipt_of(&transaction, bill_id)?;
+    let receipt = before.goods_receipt_id.clone();
+
+    let taxable: Vec<commerce::TaxableLine> = lines
+        .iter()
+        .map(|line| commerce::TaxableLine {
+            qty: line.qty.clone(),
+            unit_price: line.unit_cost.clone(),
+            tax_rate: Some(line.tax_rate.clone()),
+            tax_key: line.tax_code_id.as_deref().map(|id| format!("code:{id}")),
+        })
+        .collect();
+    let mut options = commerce::tax_options(
+        &region::base_currency(&transaction),
+        region::tax_rounding(&transaction),
+    );
+    let inclusive = before.prices_include_tax == 1;
+    options.prices_include_tax = inclusive;
+    let computed =
+        commerce::compute_document_totals_with(&before.currency_code, &taxable, &options)
+            .map_err(|error| core_message(&error))?;
+    // What each line costs without its tax: stock, expenses and 2150 are
+    // booked at this; the tax goes to its own account.
+    let net_amount = |index: usize, line: &BillLineRow| -> PResult<Decimal> {
+        match computed.lines.get(index).filter(|_| inclusive) {
+            Some(computed_line) => Ok(computed_line.subtotal),
+            None => Ok(mul20(dec(&line.qty)?, dec(&line.unit_cost)?)),
+        }
+    };
+    let net_unit_cost_base = |index: usize, line: &BillLineRow| -> PResult<String> {
+        let unit_cost = match computed.lines.get(index) {
+            Some(computed_line) => commerce::net_unit_price(computed_line, inclusive),
+            None => dec(&line.unit_cost)?,
+        };
+        money::to_base(&unit_cost, &dec(&before.fx_rate_locked)?)
+            .map(|value| money_string(&value))
+            .map_err(|error| error.to_string())
+    };
 
     let mut inventory_base = zero();
     let mut price_variance = zero();
     if let Some(receipt_id) = &receipt {
         inventory_base = received_value(&transaction, receipt_id, &lines)?;
         let mut billed = zero();
-        for line in &lines {
+        for (index, line) in lines.iter().enumerate() {
             if is_service_item(&transaction, &line.item_id)? {
                 continue;
             }
-            let amount = money_string(&mul20(dec(&line.qty)?, dec(&line.unit_cost)?));
+            let amount = money_string(&net_amount(index, line)?);
             billed = plus20(billed, to_base_text(&amount, &before.fx_rate_locked)?);
         }
         price_variance = sub20(billed, inventory_base);
@@ -1990,10 +2212,10 @@ fn post_vendor_bill(
     }
 
     let mut expenses: Vec<ExpenseLine> = Vec::new();
-    for line in &lines {
+    for (index, line) in lines.iter().enumerate() {
         if is_service_item(&transaction, &line.item_id)? {
             let account_id = expense_account_for_item(&transaction, now, &line.item_id)?;
-            let amount = mul20(dec(&line.qty)?, dec(&line.unit_cost)?);
+            let amount = net_amount(index, line)?;
             let base = to_base_text(&money_string(&amount), &before.fx_rate_locked)?;
             match expenses
                 .iter_mut()
@@ -2014,7 +2236,7 @@ fn post_vendor_bill(
         if receipt.is_some() {
             continue;
         }
-        let unit_cost_base = money_string(&to_base_text(&line.unit_cost, &before.fx_rate_locked)?);
+        let unit_cost_base = net_unit_cost_base(index, line)?;
         inventory_base = plus20(
             inventory_base,
             mul20(dec(&line.qty)?, dec(&unit_cost_base)?),
@@ -2041,23 +2263,6 @@ fn post_vendor_bill(
     // a code; otherwise one debit on the default 1400 exactly like before.
     let tax_splits: Option<Vec<(String, Decimal)>> =
         if lines.iter().any(|line| line.tax_code_id.is_some()) {
-            let mut taxable: Vec<commerce::TaxableLine> = Vec::with_capacity(lines.len());
-            for line in &lines {
-                taxable.push(commerce::TaxableLine {
-                    qty: line.qty.clone(),
-                    unit_price: line.unit_cost.clone(),
-                    tax_rate: Some(line.tax_rate.clone()),
-                    tax_key: line.tax_code_id.as_deref().map(|id| format!("code:{id}")),
-                });
-            }
-            let mut options = commerce::tax_options(
-                &region::base_currency(&transaction),
-                region::tax_rounding(&transaction),
-            );
-            options.prices_include_tax = before.prices_include_tax == 1;
-            let computed =
-                commerce::compute_document_totals_with(&before.currency_code, &taxable, &options)
-                    .map_err(|error| core_message(&error))?;
             let mut groups: Vec<(String, Vec<usize>)> = Vec::new();
             for (index, line) in lines.iter().enumerate() {
                 let key = match &line.tax_code_id {
@@ -2220,12 +2425,11 @@ fn post_vendor_bill(
         }
     }
     if receipt.is_none() {
-        for line in &lines {
+        for (index, line) in lines.iter().enumerate() {
             if is_service_item(&transaction, &line.item_id)? {
                 continue;
             }
-            let unit_cost_base =
-                money_string(&to_base_text(&line.unit_cost, &before.fx_rate_locked)?);
+            let unit_cost_base = net_unit_cost_base(index, line)?;
             let allocation = bill_lot_allocations.get(&line.id).cloned().flatten();
             inventory::receive_stock_in_tx(
                 &transaction,
@@ -2395,6 +2599,11 @@ fn void_vendor_bill(
         "vendor_bill",
         bill_id,
     )?;
+    if let Some(po_id) = &before.purchase_order_id {
+        if order_has_receipts(&transaction, po_id)? {
+            sync_order(&transaction, po_id, now)?;
+        }
+    }
     transaction
         .commit()
         .map_err(|error| sqlite_message(&error))?;
@@ -3142,11 +3351,20 @@ pub(crate) fn handle(
         "purchasing:getPurchaseOrder" => {
             let id = text(payload, "id");
             get_purchase_order(conn, &id).and_then(|found| match found {
-                Some(purchase_order) => Ok(json!({
-                    "ok": true,
-                    "purchaseOrder": purchase_order,
-                    "lines": po_lines(conn, &id)?,
-                })),
+                Some(purchase_order) => {
+                    let lines = po_lines(conn, &id)?;
+                    let open = order_progress::open_service_lines(conn, &PURCHASE, &id, &lines)
+                        .map_err(|error| core_message(&error))?;
+                    let mut out = json!({
+                        "ok": true,
+                        "purchaseOrder": purchase_order,
+                        "lines": lines,
+                    });
+                    if let Some(open) = open {
+                        out["openServiceLines"] = Value::Array(open);
+                    }
+                    Ok(out)
+                }
                 None => Err(format!("purchase_order_not_found: {id}")),
             })
         }

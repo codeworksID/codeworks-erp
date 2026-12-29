@@ -15,6 +15,7 @@ import { useFormatters } from '@renderer/lib/format'
 import { cn } from '@renderer/lib/utils'
 import { baseCurrency } from '@renderer/state/Region'
 import { ChevronRight, Link2 } from 'lucide-react'
+import type { ReactNode } from 'react'
 
 export type LinkedDocumentKind =
   | 'quote'
@@ -31,10 +32,14 @@ export type LinkedDocumentKind =
 export interface LinkedDocumentItem {
   key: string
   kind: LinkedDocumentKind
+  /** Label for a document that has no kind of its own. */
+  kindLabel?: string | undefined
   number: string
   status?: string | null | undefined
   /** Raw status: skip partial/overdue derivation. */
   rawStatus?: boolean | undefined
+  /** Shown instead of the status badge, for a document with its own statuses. */
+  badge?: ReactNode | undefined
   amount?: string | null | undefined
   currency?: string | undefined
   date?: number | null | undefined
@@ -71,7 +76,7 @@ export function LinkedDocuments({
               <>
                 <div className="flex min-w-0 flex-col">
                   <span className="text-[0.6875rem] text-muted-foreground">
-                    {t(`documents.linked.kind.${it.kind}`)}
+                    {it.kindLabel ?? t(`documents.linked.kind.${it.kind}`)}
                   </span>
                   <span className="truncate font-mono text-sm">{it.number}</span>
                   {(it.date || it.amount) && (
@@ -83,6 +88,7 @@ export function LinkedDocuments({
                   )}
                 </div>
                 <div className="flex shrink-0 items-center gap-2">
+                  {it.badge}
                   {it.status && <StatusBadge status={it.status} raw={it.rawStatus} />}
                   {it.onOpen && <ChevronRight className="h-4 w-4 text-muted-foreground" />}
                 </div>

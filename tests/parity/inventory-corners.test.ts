@@ -3,7 +3,7 @@
  * transfers and the stock card (inventory:*). Items, stock movements and
  * warehouses live in inventory.test.ts.
  *
- * Runs against the TypeScript backend (oracle) and the Rust port.
+ * Runs against the Rust core.
  *
  * Covered:
  *   - createAdjustment / updateAdjustment: draft snapshots (system qty and
@@ -25,7 +25,7 @@
  * UTC+14, so the yearly sequences read 2027 everywhere. The period lock
  * uses whole days around T0 that hold in every zone.
  */
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { ADMIN_WINDOW, STAFF_WINDOW, signInBoth } from './fixtures'
 import { BACKENDS, T0 } from './harness'
 import {
@@ -50,15 +50,8 @@ import {
   stockRow,
   TRANSFER_KEYS,
   TRANSFER_LINE_KEYS,
+  tombstone,
 } from './inventory-kit'
-
-vi.mock('electron', async () => {
-  const { electronMock } = await import('./electron-mock')
-  const { tmpdir: tmp } = await import('node:os')
-  const { join: j } = await import('node:path')
-  const dir = j(tmp(), 'erp-parity-ts-inventory-corners')
-  return { ...electronMock, app: { ...electronMock.app, getPath: () => dir } }
-})
 
 const ADJ_SEQ = 'sequence.config.stock_adjustment'
 const TRF_SEQ = 'sequence.config.stock_transfer'
@@ -282,7 +275,7 @@ describe.each(BACKENDS)('inventory corners ($name backend)', (backend) => {
       await ok(backend, 'inventory:issueStock', { itemId: d, warehouseId: main, qty: '1' })
       const gone = await newItem(backend, { sku: 'G-1', name: 'Gone' })
       await receive(backend, gone, main, '1', '1')
-      await ok(backend, 'inventory:softDeleteItem', { id: gone })
+      await tombstone(backend, gone)
       const w2 = await newWarehouse(backend, 'W2', 'Dua')
       const elsewhere = await newItem(backend, { sku: 'E-1', name: 'Elsewhere' })
       await receive(backend, elsewhere, w2, '3', '1')
@@ -596,7 +589,7 @@ describe.each(BACKENDS)('inventory corners ($name backend)', (backend) => {
         {
           id: NANOID,
           ts_utc: T0 + 200,
-          memo: 'Stock adjustment ADJ-001/2027',
+          memo: 'Penyesuaian stok ADJ-001/2027',
           ref_type: 'stock_adjustment',
           ref_id: id,
           posted_by_user_id: rootId,
@@ -620,7 +613,7 @@ describe.each(BACKENDS)('inventory corners ($name backend)', (backend) => {
           parent_id: null,
           is_active: 1,
           created_by_user_id: null,
-          created_at: T0 + 200,
+          created_at: T0,
         },
         {
           code: '5300',
@@ -648,7 +641,7 @@ describe.each(BACKENDS)('inventory corners ($name backend)', (backend) => {
         after: posted,
         ts: T0 + 200,
       })
-      const entryAudit = await auditRows(backend, 'journal_entry')
+      const entryAudit = (await auditRows(backend, 'journal_entry')).slice(-1)
       expect(entryAudit).toEqual([
         {
           actor: rootId,
@@ -658,7 +651,7 @@ describe.each(BACKENDS)('inventory corners ($name backend)', (backend) => {
           after: {
             id: j.entries[0]?.id,
             tsUtc: T0 + 200,
-            memo: 'Stock adjustment ADJ-001/2027',
+            memo: 'Penyesuaian stok ADJ-001/2027',
             refType: 'stock_adjustment',
             refId: id,
             lines: [
@@ -695,7 +688,7 @@ describe.each(BACKENDS)('inventory corners ($name backend)', (backend) => {
       expect(await stockRow(backend, cc, main)).toEqual({ qty: '6.5000', avg_cost: '3.0000' })
       const j = await journal(id)
       expect(j.entries).toMatchObject([
-        { memo: 'Stock opname ADJ-001/2027', posted_by_user_id: staffId },
+        { memo: 'Stok opname ADJ-001/2027', posted_by_user_id: staffId },
       ])
       expect(j.lines).toEqual([
         jline('1300', '7.5000', '0.0000', T0),
@@ -742,9 +735,7 @@ describe.each(BACKENDS)('inventory corners ($name backend)', (backend) => {
         await backend.sql('SELECT COUNT(*) AS n FROM stock_movements WHERE ref_id = ?', [id])
       ).toEqual([{ n: 2 }])
       expect(
-        await backend.sql(
-          "SELECT COUNT(*) AS n FROM chart_of_accounts WHERE code IN ('1300', '5300')"
-        )
+        await backend.sql("SELECT COUNT(*) AS n FROM chart_of_accounts WHERE code = '5300'")
       ).toEqual([{ n: 0 }])
     })
 
@@ -794,7 +785,7 @@ describe.each(BACKENDS)('inventory corners ($name backend)', (backend) => {
         kind: 'adjustment',
         lines: [{ itemId: a, countedQty: '9' }],
       })
-      await ok(backend, 'inventory:softDeleteItem', { id: a })
+      await tombstone(backend, a)
       const res = await c('inventory:postAdjustment', { id })
       expect(res.adjustment).toMatchObject({
         status: 'posted',
@@ -831,16 +822,17 @@ describe.each(BACKENDS)('inventory corners ($name backend)', (backend) => {
         )
       )
       await receive(backend, a, main, '9', '20')
-      await backend.exec(
-        "INSERT INTO chart_of_accounts (id, code, name, type, is_active, created_at, updated_at) VALUES ('acc-5300', '5300', 'Selisih', 'expense', 0, 0, 0)"
+      await backend.exec("UPDATE chart_of_accounts SET is_active = 0 WHERE code = '5300'")
+      const [variance] = await backend.sql<{ id: string }>(
+        "SELECT id FROM chart_of_accounts WHERE code = '5300'"
       )
       await expectRefused(
         backend,
         'inventory:postAdjustment',
         { id },
-        err('ACCOUNT_INACTIVE', 'account_inactive: acc-5300')
+        err('ACCOUNT_INACTIVE', `account_inactive: ${variance?.id}`)
       )
-      await backend.exec("UPDATE chart_of_accounts SET is_active = 1 WHERE id = 'acc-5300'")
+      await backend.exec("UPDATE chart_of_accounts SET is_active = 1 WHERE code = '5300'")
       await closeThrough('2027-01-15')
       await expectRefused(
         backend,
@@ -1438,7 +1430,11 @@ describe.each(BACKENDS)('inventory corners ($name backend)', (backend) => {
           created_by_user_id: staffId,
         },
       ])
-      expect(await backend.sql('SELECT COUNT(*) AS n FROM journal_entries')).toEqual([{ n: 0 }])
+      expect(
+        await backend.sql(
+          "SELECT COUNT(*) AS n FROM journal_entries WHERE ref_type <> 'stock_movement'"
+        )
+      ).toEqual([{ n: 0 }])
       expect((await auditTrail(backend)).slice(-5)).toEqual([
         ['stock_movement', 'create'],
         ['stock_movement', 'create'],
@@ -1493,7 +1489,7 @@ describe.each(BACKENDS)('inventory corners ($name backend)', (backend) => {
         toWarehouseId: w2,
         lines: [{ itemId: a, qty: '1' }],
       })
-      await ok(backend, 'inventory:softDeleteItem', { id: a })
+      await tombstone(backend, a)
       expect((await c('inventory:postTransfer', { id })).ok).toBe(true)
       expect(await stockRow(backend, a, w2)).toEqual({ qty: '1.0000', avg_cost: '20.0000' })
     })
@@ -1929,7 +1925,7 @@ describe.each(BACKENDS)('inventory corners ($name backend)', (backend) => {
       const r = await newItem(backend, { sku: 'R-1', name: 'R' })
       await receive(backend, r, main, '0.5', '0.0001')
       await receive(backend, r, main, '999999999999999', '99999.9999')
-      await ok(backend, 'inventory:softDeleteItem', { id: r })
+      await tombstone(backend, r)
       const res = await c('inventory:getStockCard', { itemId: r })
       expect(
         (res.card as { rows: Row[] }).rows.map((x) => [x.value, x.runningValue, x.avgCost])
@@ -1991,6 +1987,65 @@ describe.each(BACKENDS)('inventory corners ($name backend)', (backend) => {
       expect((await auditRows(backend, 'stock_transfer')).map((x) => [x.action, x.actor])).toEqual([
         ['create', rootId],
         ['delete', staffId],
+      ])
+    })
+  })
+
+  // ── the default warehouse ────────────────────────────────────────────────
+
+  describe('a default warehouse other than MAIN', () => {
+    it('documents move stock there; a return goes back where the goods came from', async () => {
+      const main = await mainWarehouse(backend)
+      const two = await newWarehouse(backend, 'GDG-2', 'Gudang Dua')
+      const setDefault = (id: string) =>
+        ok(backend, 'inventory:updateWarehouse', { id, isDefault: true })
+      await setDefault(two)
+      const a = await newItem(backend, { sku: 'A-1', name: 'Alpha' })
+      const supplier = (await ok(backend, 'masters:saveSupplier', { name: 'PT Pemasok' }))
+        .supplier as Row
+      const customer = (await ok(backend, 'masters:saveCustomer', { name: 'Toko' })).customer as Row
+
+      const newBill = await ok(backend, 'purchasing:createVendorBill', {
+        supplierId: supplier.id,
+        currencyCode: 'IDR',
+        lines: [{ itemId: a, qty: '10', unitCost: '100', taxRate: '0' }],
+      })
+      const billId = (newBill.vendorBill as Row).id
+      await ok(backend, 'purchasing:postVendorBill', { billId })
+      expect(await stockRow(backend, a, two)).toEqual({ qty: '10.0000', avg_cost: '100.0000' })
+      expect(await stockRow(backend, a, main)).toBeUndefined()
+
+      const newInvoice = await ok(backend, 'sales:createInvoice', {
+        customerId: customer.id,
+        currencyCode: 'IDR',
+        lines: [{ itemId: a, qty: '4', unitPrice: '150', taxRate: '0' }],
+      })
+      const invoiceId = (newInvoice.invoice as Row).id
+      await ok(backend, 'sales:postInvoice', { invoiceId })
+      expect(await stockRow(backend, a, two)).toEqual({ qty: '6.0000', avg_cost: '100.0000' })
+
+      // The default changes afterwards: returns still use the first warehouse.
+      await setDefault(main)
+      const credit = await ok(backend, 'sales:createCreditNote', {
+        invoiceId,
+        lines: [{ itemId: a, qty: '1' }],
+      })
+      await ok(backend, 'sales:postCreditNote', {
+        creditNoteId: (credit.creditNote as Row).id,
+      })
+      expect(await stockRow(backend, a, two)).toEqual({ qty: '7.0000', avg_cost: '100.0000' })
+      const debit = await ok(backend, 'purchasing:createDebitNote', {
+        billId,
+        lines: [{ itemId: a, qty: '2' }],
+      })
+      await ok(backend, 'purchasing:postDebitNote', { debitNoteId: (debit.debitNote as Row).id })
+      expect(await stockRow(backend, a, two)).toEqual({ qty: '5.0000', avg_cost: '100.0000' })
+      expect(await stockRow(backend, a, main)).toBeUndefined()
+      expect((await movementRows(backend, a)).map((m) => [m.warehouse_id, m.ref_type])).toEqual([
+        [two, 'vendor_bill'],
+        [two, 'sales_invoice'],
+        [two, 'sales_credit_note'],
+        [two, 'purchase_debit_note'],
       ])
     })
   })

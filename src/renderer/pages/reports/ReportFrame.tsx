@@ -17,6 +17,7 @@ import { useFormatters } from '@renderer/lib/format'
 import { plainError } from '@renderer/lib/plainError'
 import { notifyPrintResult } from '@renderer/lib/printNotice'
 import { cn } from '@renderer/lib/utils'
+import { PRINT_HTML_MAX_CHARS } from '@shared/printLimits'
 import { FileDown, FileSpreadsheet, Printer, RefreshCw } from 'lucide-react'
 import { type ReactNode, useCallback, useState } from 'react'
 import {
@@ -84,11 +85,26 @@ export function ReportFrame({
     [f, t]
   )
 
+  const tooLong = useCallback(
+    () =>
+      toast?.({
+        title: t('reports.tooLongTitle'),
+        description: t('reports.tooLongDetail'),
+        variant: 'destructive',
+      }),
+    [t, toast]
+  )
+
   const onPrint = useCallback(async () => {
     if (!doc) return
     setBusy('print')
     try {
-      const res = await window.api.reportsPrint({ html: await html(doc), title: doc.title })
+      const content = await html(doc)
+      if (content.length > PRINT_HTML_MAX_CHARS) {
+        tooLong()
+        return
+      }
+      const res = await window.api.reportsPrint({ html: content, title: doc.title })
       notifyPrintResult(res)
       if (!res.ok && res.reason !== 'cancelled') {
         toast?.({
@@ -106,14 +122,19 @@ export function ReportFrame({
     } finally {
       setBusy(null)
     }
-  }, [doc, html, t, toast])
+  }, [doc, html, t, toast, tooLong])
 
   const onPdf = useCallback(async () => {
     if (!doc) return
     setBusy('pdf')
     try {
+      const content = await html(doc)
+      if (content.length > PRINT_HTML_MAX_CHARS) {
+        tooLong()
+        return
+      }
       const res = await window.api.reportsToPdf({
-        html: await html(doc),
+        html: content,
         filename: reportFilename(id),
       })
       if (res.ok) {
@@ -143,7 +164,7 @@ export function ReportFrame({
     } finally {
       setBusy(null)
     }
-  }, [doc, html, id, t, toast])
+  }, [doc, html, id, t, toast, tooLong])
 
   const onCsv = useCallback(() => {
     if (!doc) return

@@ -574,11 +574,12 @@ pub(super) fn create(
     let transaction = conn
         .unchecked_transaction()
         .map_err(|error| sqlite_message(&error))?;
-    let (supplier_id, currency_code, rate, mut resolved): (
+    let (supplier_id, currency_code, rate, mut resolved, bill_flag): (
         String,
         String,
         String,
         Vec<ResolvedLine>,
+        Option<bool>,
     ) = if let Some(bill_id) = &bill_id {
         let bill = super::read_bill(&transaction, bill_id)?
             .filter(|row| row.deleted_at.is_none())
@@ -602,6 +603,7 @@ pub(super) fn create(
             bill.currency_code.clone(),
             bill.fx_rate_locked.clone(),
             resolved,
+            Some(bill.prices_include_tax == 1),
         )
     } else {
         let Some(supplier_id) = payload
@@ -621,13 +623,16 @@ pub(super) fn create(
         let provided = payload.get("fxRateLocked").and_then(Value::as_str);
         let rate = super::resolve_locked_rate(&transaction, &currency_code, provided, now)?;
         let resolved = resolve_standalone_lines(&transaction, &input_lines)?;
-        (supplier_id, currency_code, rate, resolved)
+        (supplier_id, currency_code, rate, resolved, None)
     };
     resolve_doc_tax_codes(&transaction, &mut resolved)?;
-    let prices_include_tax = payload
-        .get("pricesIncludeTax")
-        .and_then(Value::as_bool)
-        .unwrap_or(false);
+    // A return takes its prices from the bill, so it reads them the same way.
+    let prices_include_tax = bill_flag.unwrap_or_else(|| {
+        payload
+            .get("pricesIncludeTax")
+            .and_then(Value::as_bool)
+            .unwrap_or(false)
+    });
     let totals = doc_totals(&transaction, &currency_code, &resolved, prices_include_tax)?;
     let document_number = sequences::allocate(&transaction, now, actor, "purchase_debit_note")
         .map_err(|error| core_message(&error))?;

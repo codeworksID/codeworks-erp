@@ -4,7 +4,7 @@
  * and the channel guard. Payments, voids, debit notes, the supplier
  * statement and AP aging are in purchasing-corners.test.ts.
  *
- * Runs against the TypeScript backend (oracle) and the Rust port.
+ * Runs against the Rust core.
  *
  * Fixtures are SQL (see purchasing-kit.ts): suppliers, items, the default
  * warehouse and the system accounts with fixed ids. The clock is frozen at
@@ -14,7 +14,7 @@
  */
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { DAY, insertStockLevel, STAFF_WINDOW, signInBoth } from './fixtures'
 import { BACKENDS, type Envelope, T0 } from './harness'
 import { startWithHost } from './host-kit'
@@ -60,8 +60,6 @@ import {
   VENDOR_BILL_KEYS,
   WH,
 } from './purchasing-kit'
-
-vi.mock('electron', async () => (await import('./host-kit')).hostElectronMock('purchasing'))
 
 const OLD = T0 - 20 * DAY
 
@@ -1151,7 +1149,7 @@ describe.each(BACKENDS)('purchasing ($name backend)', (backend) => {
         base: 'USD',
         quote: 'IDR',
         rate: '99999',
-        asOf: T0 + 1,
+        asOf: T0 + DAY,
       })
       const res = await call('purchasing:createVendorBill', {
         supplierId: SUP_B,
@@ -1445,8 +1443,8 @@ describe.each(BACKENDS)('purchasing ($name backend)', (backend) => {
 
     it('lists newest first with settlement figures; filters, overdue, search, paging', async () => {
       expect(await call('purchasing:listVendorBills', {})).toEqual({ ok: true, vendorBills: [] })
-      // b1: posted, due T0 − 1 (overdue). b2: posted, due later. b3: draft, overdue date.
-      const b1 = await createPostedBill(backend, { issuedAtUtc: T0 - 20 * DAY, dueAtUtc: T0 - 1 })
+      // b1: posted, due the day before (overdue). b2: posted, due later. b3: draft, overdue date.
+      const b1 = await createPostedBill(backend, { issuedAtUtc: T0 - 20 * DAY, dueAtUtc: T0 - DAY })
       await backend.setNow(T0 + 10)
       const b2 = await createPostedBill(backend, { issuedAtUtc: T0 - 2 * DAY })
       await backend.setNow(T0 + 20)
@@ -1465,7 +1463,7 @@ describe.each(BACKENDS)('purchasing ($name backend)', (backend) => {
         stdBill(b1, {
           status: 'posted',
           issuedAtUtc: T0 - 20 * DAY,
-          dueAtUtc: T0 - 1,
+          dueAtUtc: T0 - DAY,
           postedAtUtc: T0,
           amountPaid: '100.2500',
           balanceDue: '174726.2500',
@@ -1478,6 +1476,10 @@ describe.each(BACKENDS)('purchasing ($name backend)', (backend) => {
       expect(await ids({ supplierId: SUP_B })).toEqual([b3])
       expect(await ids({ overdueOnly: true })).toEqual([b1])
       expect(await ids({ overdueOnly: false })).toEqual([b3, b2, b1])
+      // On the day it is due it is not late yet.
+      await backend.setNow(T0 - DAY + 60)
+      expect(await ids({ overdueOnly: true })).toEqual([])
+      await backend.setNow(T0 + 20)
       expect(await ids({ from: T0 - 10 * DAY })).toEqual([b3, b2])
       expect(await ids({ to: T0 - 10 * DAY })).toEqual([b3, b1])
       expect(await ids({ search: 'bill-002' })).toEqual([b2])
@@ -1798,7 +1800,7 @@ describe.each(BACKENDS)('purchasing ($name backend)', (backend) => {
         entity: 'vendor_bill',
         entityId: id,
         action: 'delete',
-        before: { ...stdBill(id, { purchaseOrderId: po }), lines },
+        before: { ...stdBill(id, { purchaseOrderId: po }), goodsReceiptId: 'gr-1', lines },
         after: null,
         ts: T0 + 80,
       })

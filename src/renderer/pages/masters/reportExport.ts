@@ -10,10 +10,12 @@
  *   - `printReport` / `saveReportPdf` — thin wrappers over `reports:print`
  *     and `reports:toPdf` that return a translated error message or null.
  */
+import { activeT } from '@renderer/i18n/active'
 import { plainError } from '@renderer/lib/plainError'
 import { notifyPrintResult } from '@renderer/lib/printNotice'
 import { saveFile } from '@renderer/lib/saveFile'
 import { CSV_FORMULA_ESCAPE_RE } from '@shared/csvFormula'
+import { PRINT_HTML_MAX_CHARS } from '@shared/printLimits'
 import Papa from 'papaparse'
 
 export interface ReportTable {
@@ -109,8 +111,16 @@ export function downloadCsv(
   void saveFile(blob, `${safeFilename(filename)}.csv`)
 }
 
+/** The message for a document the print and PDF channels would refuse. */
+function tooLong(html: string): string | null {
+  if (html.length <= PRINT_HTML_MAX_CHARS) return null
+  return activeT()?.('reports.tooLongDetail') ?? 'Too many rows'
+}
+
 /** Open the OS print dialog. Returns an error message or null (cancel = null). */
 export async function printReport(html: string, title: string): Promise<string | null> {
+  const refused = tooLong(html)
+  if (refused) return refused
   try {
     const res = await window.api.reportsPrint({ html, title })
     notifyPrintResult(res)
@@ -126,6 +136,8 @@ export async function saveReportPdf(
   html: string,
   filename: string
 ): Promise<{ path: string } | { error: string; fallbackPath?: string | undefined }> {
+  const refused = tooLong(html)
+  if (refused) return { error: refused }
   try {
     const res = await window.api.reportsToPdf({ html, filename: safeFilename(filename) })
     if (res.ok) return { path: res.path }

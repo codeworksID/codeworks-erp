@@ -362,6 +362,61 @@ describe('QuoteDetailPage / OrderDetailPage', () => {
     expect(api.createInvoice.mock.calls[0]?.[0]).toMatchObject({ salesOrderId: 'order-1' })
   })
 
+  const withDeliveries = (progress: string, deliveries: unknown[]) => {
+    const doc = order({ progress })
+    return buildSalesApi({
+      getSalesOrder: vi.fn(async () => ({ ok: true, order: doc, lines: doc.lines })),
+      call: vi.fn(async (channel: string) => {
+        if (channel === 'delivery:list') return { ok: true, deliveries }
+        if (channel === 'delivery:invoice') return { ok: true, invoiceId: 'inv-9' }
+        return { ok: false, code: 'NOT_FOUND', message: channel }
+      }),
+    })
+  }
+  const delivery = (id: string, status: string) => ({
+    id,
+    documentNumber: `SJ-${id}`,
+    status,
+    issuedAtUtc: 1_780_000_000,
+  })
+
+  it('shipped goods are invoiced from the oldest open delivery note', async () => {
+    const api = withDeliveries('partly_invoiced', [
+      delivery('3', 'shipped'),
+      delivery('2', 'shipped'),
+      delivery('1', 'invoiced'),
+    ])
+    mountRoute(api, 'orderDetail', { id: 'order-1' })
+    const button = await screen.findByTestId('order-detail-invoice-delivery')
+    expect(button).toHaveTextContent('Create invoice for SJ-2')
+    expect(screen.queryByTestId('order-detail-to-invoice')).toBeNull()
+    expect(screen.getByTestId('order-progress')).toHaveTextContent('Partly invoiced')
+    for (const id of ['1', '2', '3']) {
+      expect(screen.getByTestId('order-detail-linked')).toHaveTextContent(`SJ-${id}`)
+    }
+    await userEvent.click(button)
+    expect(api.call).toHaveBeenCalledWith('delivery:invoice', { id: '2' })
+    await waitFor(() =>
+      expect(screen.getByTestId('probe-route')).toHaveTextContent('invoiceDetail')
+    )
+  })
+
+  it('with every delivery note invoiced: the notes, or the services that are left', async () => {
+    const first = mountRoute(
+      withDeliveries('partly_invoiced', [delivery('1', 'invoiced')]),
+      'orderDetail',
+      { id: 'order-1' }
+    )
+    expect(await screen.findByTestId('order-detail-open-deliveries')).toBeInTheDocument()
+    expect(screen.queryByTestId('order-detail-to-invoice')).toBeNull()
+    first.unmount()
+    mountRoute(withDeliveries('services_left', [delivery('1', 'invoiced')]), 'orderDetail', {
+      id: 'order-1',
+    })
+    expect(await screen.findByTestId('order-detail-to-invoice')).toBeInTheDocument()
+    expect(screen.queryByTestId('order-detail-open-deliveries')).toBeNull()
+  })
+
   it('order lists the invoices raised from it', async () => {
     const api = buildSalesApi({
       listInvoices: vi.fn(async () => ({

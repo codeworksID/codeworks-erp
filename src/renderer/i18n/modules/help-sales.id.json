@@ -64,7 +64,7 @@
   "help.invoiceDetail.draft.title": "Faktur draf",
   "help.invoiceDetail.draft.s1": "Draf belum masuk pembukuan. Klik Ubah untuk mengganti isinya.",
   "help.invoiceDetail.draft.s2": "Kalau sudah benar, klik Posting. Piutang tercatat dan stok berkurang. Faktur yang sudah diposting tidak bisa diubah lagi.",
-  "help.invoiceDetail.draft.s3": "Tidak jadi dipakai? Klik Hapus. Hanya draf yang bisa dihapus, dan draf itu dipindah ke tempat sampah.",
+  "help.invoiceDetail.draft.s3": "Tidak jadi dipakai? Klik Hapus. Hanya draf yang bisa dihapus, dan draf itu dipindah ke Sampah.",
   "help.invoiceDetail.pay.title": "Menerima pembayaran",
   "help.invoiceDetail.pay.s1": "Klik Terima Pembayaran. Isi Jumlah dan Tanggal bayar, lalu pilih Masuk ke akun: Kas atau Bank.",
   "help.invoiceDetail.pay.s2": "Tambahkan Metode dan Referensi, misalnya nomor transfer, lalu klik Simpan pembayaran.",

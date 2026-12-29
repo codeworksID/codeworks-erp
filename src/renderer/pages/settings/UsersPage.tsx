@@ -48,6 +48,7 @@ import {
   UserRoundPlus,
 } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useState } from 'react'
+import { RecoveryCodeCard } from './RecoveryCodeCard'
 
 type T = (key: string, vars?: Record<string, string | number>) => string
 type Role = 'admin' | 'user'
@@ -375,6 +376,7 @@ export function UsersPage() {
       {auth?.mode && isHomeAdmin && (
         <AutoLoginCard mode={auth.mode} onChanged={() => auth.refreshMode()} />
       )}
+      <RecoveryCodeCard />
       <FilterChips
         options={[
           { value: 'active', label: t('users.status.active'), count: counts.active },

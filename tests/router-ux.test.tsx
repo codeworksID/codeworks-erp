@@ -11,7 +11,6 @@ import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useState } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import type { ErpApi } from '../src/preload'
 import { ToastRoot } from '../src/renderer/components/ui/toast'
 import { LocaleProvider } from '../src/renderer/i18n/LocaleProvider'
 import { AppShell, SIDEBAR_STORAGE_KEY } from '../src/renderer/layouts/AppShell'
@@ -25,6 +24,7 @@ import {
   useRoute,
   useUnsavedChangesGuard,
 } from '../src/renderer/router'
+import type { ErpApi } from '../src/shared/erp-api'
 
 function Probe() {
   const { route, params, navigate, back, canGoBack, breadcrumbLabel } = useRoute()
@@ -224,6 +224,50 @@ describe('router — unsaved changes guard', () => {
     await user.click(screen.getByTestId('unsaved-changes-dialog-cancel'))
     await user.click(screen.getByText('save-and-leave'))
     expect(screen.getByTestId('route')).toHaveTextContent('dashboard')
+  })
+
+  it('the menu entry of the open page leaves its form, asking first when it is dirty', async () => {
+    const user = userEvent.setup()
+    function ListWithForm() {
+      const [form, setForm] = useState(false)
+      const { navigateFromMenu } = useRoute()
+      return (
+        <>
+          <button type="button" onClick={() => navigateFromMenu('sales')}>
+            menu-sales
+          </button>
+          {form ? (
+            <DirtyForm />
+          ) : (
+            <button type="button" onClick={() => setForm(true)}>
+              new
+            </button>
+          )}
+        </>
+      )
+    }
+    function Keyed() {
+      return <ListWithForm key={useRoute().visit} />
+    }
+    render(
+      <LocaleProvider initialLocale="en">
+        <RouteProvider initialRoute="sales">
+          <Keyed />
+        </RouteProvider>
+      </LocaleProvider>
+    )
+    await user.click(screen.getByText('new'))
+    await user.click(screen.getByText('menu-sales'))
+    expect(screen.getByText('new')).toBeInTheDocument()
+
+    await user.click(screen.getByText('new'))
+    await user.click(screen.getByText('make-dirty'))
+    await user.click(screen.getByText('menu-sales'))
+    await user.click(await screen.findByTestId('unsaved-changes-dialog-cancel'))
+    expect(screen.queryByText('new')).toBeNull()
+    await user.click(screen.getByText('menu-sales'))
+    await user.click(await screen.findByTestId('unsaved-changes-dialog-confirm'))
+    expect(screen.getByText('new')).toBeInTheDocument()
   })
 
   it('arms beforeunload while dirty', () => {

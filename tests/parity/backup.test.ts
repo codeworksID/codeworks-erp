@@ -2,7 +2,7 @@
  * Parity — database snapshots (backup:createNow / list / prune), the
  * nightly run and the pre-migration safety copy.
  *
- * Runs against the TypeScript backend (oracle) and the Rust port, each on
+ * Runs against the Rust core, each on
  * its own temporary data folder (see backup-env.ts).
  *
  * Covered:
@@ -23,7 +23,8 @@
 import { createHash } from 'node:crypto'
 import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { DatabaseSync } from 'node:sqlite'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import {
   type BackupEnv,
   boot,
@@ -38,9 +39,7 @@ import {
   sqliteFile,
 } from './backup-env'
 import { ADMIN_WINDOW, STAFF_WINDOW, signInBoth } from './fixtures'
-import { BACKENDS, type Backend, T0 } from './harness'
-
-vi.mock('electron', async () => (await import('./backup-env')).backupElectronMock)
+import { BACKENDS, type Backend, PARITY_PEPPER, T0 } from './harness'
 
 const STAMP = '20270115-080000'
 const META_KEYS = ['ok', 'path', 'sizeBytes', 'sha256', 'createdAt', 'kind']
@@ -52,8 +51,7 @@ function sha256(bytes: Buffer): string {
 async function usernamesIn(dbBytes: Buffer, env: BackupEnv): Promise<string[]> {
   const file = join(env.outside, `probe-${Math.random().toString(36).slice(2)}.db`)
   writeFileSync(file, dbBytes)
-  const Database = (await import('better-sqlite3')).default
-  const db = new Database(file, { readonly: true })
+  const db = new DatabaseSync(file, { readOnly: true })
   try {
     return (
       db.prepare('SELECT username FROM users ORDER BY username').all() as Array<{
@@ -107,7 +105,10 @@ describe.each(BACKENDS)('backups ($name backend)', (backend) => {
       ])
 
       const entries = await readZip(zipPath)
-      expect(entries.map((e) => e.name)).toEqual(['erp.db', 'manifest.json'])
+      expect(entries.map((e) => e.name)).toEqual(['erp.db', 'manifest.json', 'auth-pepper.txt'])
+      // Without it nobody could sign in after a restore on another PC.
+      const secret = entries[2]?.data as Buffer
+      expect(secret.toString('utf8')).toBe(PARITY_PEPPER)
       const db = entries[0]?.data as Buffer
       const manifestData = entries[1]?.data as Buffer
       const manifestText = manifestData.toString('utf8')
@@ -121,6 +122,7 @@ describe.each(BACKENDS)('backups ($name backend)', (backend) => {
         'dbSha256',
         'dbSizeBytes',
         'encrypted',
+        'pepper',
       ])
       expect(manifest).toEqual({
         format: 1,
@@ -130,6 +132,7 @@ describe.each(BACKENDS)('backups ($name backend)', (backend) => {
         dbSha256: sha256(db),
         dbSizeBytes: db.length,
         encrypted: false,
+        pepper: { entry: 'auth-pepper.txt', sha256: sha256(secret) },
       })
       expect(await usernamesIn(db, env)).toEqual(['root', 'staff'])
     })
@@ -370,8 +373,7 @@ describe.each(BACKENDS)('pre-migration safety copy ($name backend)', (backend) =
     const copies = names(env.backupsDir)
     expect(copies.length).toBe(1)
     expect(copies[0]).toMatch(/^pre-migrate-\d{8}-\d{6}-\d{3}\.db$/)
-    const Database = (await import('better-sqlite3')).default
-    const copy = new Database(join(env.backupsDir, copies[0] as string), { readonly: true })
+    const copy = new DatabaseSync(join(env.backupsDir, copies[0] as string), { readOnly: true })
     try {
       expect(copy.prepare('SELECT x FROM legacy').all()).toEqual([{ x: '1' }])
       expect(

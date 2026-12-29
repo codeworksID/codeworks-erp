@@ -58,6 +58,7 @@ export function CashAccountsTab() {
   const auth = useOptionalAuth()
   const isAdmin = auth ? auth.user?.role === 'admin' : true
   const [accounts, setAccounts] = useState<CashAccountInfo[]>([])
+  const [asOf, setAsOf] = useState<number | null>(null)
   const [draft, setDraft] = useState<Draft | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
@@ -65,7 +66,9 @@ export function CashAccountsTab() {
   const load = useCallback(async () => {
     try {
       const res = await window.api.call('cashAccounts:list', { includeInactive: true })
-      if (res.ok) setAccounts(res.accounts)
+      if (!res.ok) return
+      setAccounts(res.accounts)
+      setAsOf(res.asOf)
     } catch {
       // leave the list as it is
     }
@@ -144,7 +147,9 @@ export function CashAccountsTab() {
               <th className="px-3 py-2">{t('cash.col.name')}</th>
               <th className="px-3 py-2">{t('cash.col.kind')}</th>
               <th className="px-3 py-2">{t('cash.col.bank')}</th>
-              <th className="px-3 py-2 text-right">{t('cash.col.balance')}</th>
+              <th className="px-3 py-2 text-right">
+                {asOf ? t('accounting.balanceAsOf', { asOf: f.date(asOf) }) : t('cash.col.balance')}
+              </th>
               <th className="px-3 py-2" />
             </tr>
           </thead>

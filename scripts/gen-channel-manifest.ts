@@ -18,13 +18,17 @@
  */
 import { writeFileSync } from 'node:fs'
 import { resolve } from 'node:path'
-import { type ChannelScope, scopeFor } from '../src/main/auth/channel-scope'
-import { policyFor } from '../src/main/auth/ipc-policy'
+import {
+  type ChannelPolicy,
+  type ChannelScope,
+  policyFor,
+  scopeFor,
+} from '../src/shared/channel-policy'
 import { ipcChannels } from '../src/shared/ipc'
 
 interface ManifestEntry {
   channel: string
-  policy: 'public' | 'authenticated' | 'admin'
+  policy: ChannelPolicy
   scope: ChannelScope
 }
 

@@ -1,7 +1,8 @@
 {
-  "trash.title": "最近删除",
-  "trash.pageTitle": "最近删除",
+  "trash.title": "回收站",
+  "trash.pageTitle": "回收站",
   "trash.pageSubtitle": "删除的记录会保留在此处，以便管理员恢复。",
+  "trash.olderLeftOut": "更早的删除记录未在此显示。审计日志中有全部记录。",
   "trash.refresh": "刷新",
   "trash.column.module": "模块",
   "trash.column.code": "编码 / 编号",
@@ -44,7 +45,6 @@
   "login.feature.stock.title": "实时库存",
   "login.feature.stock.body": "多仓库移动平均成本库存，支持库存盘点和仓库调拨。",
   "login.forgotTitle": "忘记密码？",
-  "login.forgotBody": "请联系管理员从“设置 › 用户”中重置密码。",
   "login.devAccounts": "开发账户：",
   "login.devAdmin": "管理员：",
   "login.devStaff": "员工：",

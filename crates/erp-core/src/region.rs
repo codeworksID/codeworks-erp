@@ -677,4 +677,101 @@ mod tests {
             .unwrap();
         assert_eq!(audit_rows, 0);
     }
+
+    const NOW: i64 = 1_780_000_000;
+    const ID_REGION: &str = "{\"country\":\"ID\",\"baseCurrency\":\"IDR\",\"timezone\":\"Asia/Jakarta\",\"fiscalYearStartMonth\":1}";
+    const GB_REGION: &str = "{\"country\":\"GB\",\"baseCurrency\":\"GBP\",\"timezone\":\"Europe/London\",\"fiscalYearStartMonth\":4}";
+
+    fn add_user(conn: &Connection) {
+        conn.execute(
+            "INSERT INTO users (id, username, password_hash, role) VALUES ('u1', 'owner', 'x', 'admin')",
+            [],
+        )
+        .unwrap();
+    }
+
+    /// The company's own tax code, which no start may touch.
+    fn add_own_code(conn: &Connection) {
+        conn.execute(
+            "INSERT INTO tax_codes (id, code, name, rate, kind, is_withholding,
+               output_account_code, input_account_code, is_active, created_at, updated_at)
+             VALUES ('tc-1', 'MINE', 'Mine 5%', '5', 'both', 0, '2200', '1400', 1, 50, 50)",
+            [],
+        )
+        .unwrap();
+    }
+
+    fn rows(conn: &Connection, sql: &str) -> Vec<String> {
+        let mut statement = conn.prepare(sql).unwrap();
+        let rows = statement
+            .query_map([], |row| row.get::<_, String>(0))
+            .unwrap();
+        rows.map(Result::unwrap).collect()
+    }
+
+    fn settings(conn: &Connection) -> Vec<String> {
+        rows(
+            conn,
+            "SELECT key || '=' || value || '@' || updated_at FROM settings ORDER BY key",
+        )
+    }
+
+    fn tax_codes(conn: &Connection) -> Vec<String> {
+        rows(
+            conn,
+            "SELECT id || '|' || code || '|' || name || '|' || rate || '|' || kind || '|' ||
+               is_withholding || '|' || coalesce(output_account_code, '-') || '|' ||
+               coalesce(input_account_code, '-') || '|' || is_active || '|' || created_at || '|' ||
+               updated_at
+             FROM tax_codes ORDER BY rowid",
+        )
+    }
+
+    const OWN_CODE: &str = "tc-1|MINE|Mine 5%|5|both|0|2200|1400|1|50|50";
+
+    #[test]
+    fn ensure_is_a_no_op_the_second_time() {
+        let core = open_core();
+        let conn = core.connection();
+        add_user(conn);
+        ensure(conn, NOW).unwrap();
+        let first = (settings(conn), tax_codes(conn));
+        assert_eq!(first.1.len(), 5);
+        ensure(conn, NOW + 3600).unwrap();
+        assert_eq!((settings(conn), tax_codes(conn)), first);
+    }
+
+    #[test]
+    fn ensure_never_overwrites_an_existing_region_or_its_tax_codes() {
+        let core = open_core();
+        let conn = core.connection();
+        add_user(conn);
+        conn.execute(
+            "INSERT INTO settings (key, value, updated_at) VALUES (?1, ?2, 100)",
+            params![REGION_KEY, GB_REGION],
+        )
+        .unwrap();
+        let stored = [format!("{REGION_KEY}={GB_REGION}@100")];
+
+        // A region without tax codes gets none: the company may have removed them.
+        ensure(conn, NOW).unwrap();
+        assert_eq!(settings(conn), stored);
+        assert_eq!(tax_codes(conn), Vec::<String>::new());
+
+        add_own_code(conn);
+        ensure(conn, NOW).unwrap();
+        assert_eq!(settings(conn), stored);
+        assert_eq!(tax_codes(conn), [OWN_CODE]);
+    }
+
+    #[test]
+    fn ensure_leaves_existing_tax_codes_alone_and_only_writes_the_region() {
+        let core = open_core();
+        let conn = core.connection();
+        add_user(conn);
+        add_own_code(conn);
+        ensure(conn, NOW).unwrap();
+        assert_eq!(settings(conn), [format!("{REGION_KEY}={ID_REGION}@{NOW}")]);
+        assert_eq!(tax_codes(conn), [OWN_CODE]);
+    }
 }

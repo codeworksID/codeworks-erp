@@ -9,7 +9,8 @@ import {
   toStatementRows,
 } from '../src/renderer/pages/bank/statementCsv'
 
-const noon = (y: number, m: number, d: number) => Math.floor(Date.UTC(y, m - 1, d, 5) / 1000)
+const midnight = (y: number, m: number, d: number) =>
+  Math.floor(new Date(y, m - 1, d).getTime() / 1000)
 
 describe('statement CSV', () => {
   it('BCA style: one amount column with CR / DB, dd/mm/yyyy', () => {
@@ -33,12 +34,17 @@ describe('statement CSV', () => {
     const out = toStatementRows(parsed, mapping, 'id')
     expect(out.rows).toEqual([
       {
-        date: noon(2026, 10, 1),
+        date: midnight(2026, 10, 1),
         description: 'TRSF E-BANKING CR PT MAJU',
         reference: '0000',
         amount: '1500000',
       },
-      { date: noon(2026, 10, 2), description: 'BIAYA ADM', reference: '0000', amount: '-15000' },
+      {
+        date: midnight(2026, 10, 2),
+        description: 'BIAYA ADM',
+        reference: '0000',
+        amount: '-15000',
+      },
     ])
     expect(out.errors).toEqual([{ line: 3, reason: 'date' }])
   })
@@ -56,14 +62,14 @@ describe('statement CSV', () => {
     expect(mapping).toMatchObject({ amount: null, debit: 'Debit', credit: 'Credit' })
     const out = toStatementRows(parsed, mapping, 'en')
     expect(out.rows.map((r) => [r.date, r.amount])).toEqual([
-      [noon(2026, 10, 5), '2500000'],
-      [noon(2026, 10, 6), '-750000'],
+      [midnight(2026, 10, 5), '2500000'],
+      [midnight(2026, 10, 6), '-750000'],
     ])
     expect(out.errors).toEqual([{ line: 3, reason: 'amount' }])
   })
 
   it('reads two-digit years and rejects impossible dates', () => {
-    expect(parseStatementDate('05-10-26')).toBe(noon(2026, 10, 5))
+    expect(parseStatementDate('05-10-26')).toBe(midnight(2026, 10, 5))
     expect(parseStatementDate('2026/13/01')).toBeNull()
     expect(parseStatementDate('garbage')).toBeNull()
   })

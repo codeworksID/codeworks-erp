@@ -5,12 +5,26 @@
  */
 import { DEFAULT_PAYMENT_TERMS_DAYS } from '@renderer/components/documents/constants'
 import { deriveDisplayStatus } from '@renderer/components/StatusBadge'
+import { businessErrorMessage } from '@renderer/lib/businessErrors'
 import { fromDateInputValue, toDate, toDateInputValue, toDecimalSafe } from '@renderer/lib/format'
 import { toIdr } from '@renderer/lib/fx'
 import { baseCurrency } from '@renderer/state/Region'
 import type { SalesInvoice } from '@shared/ipc'
 import Decimal from 'decimal.js'
 import type { AgingBucket } from './salesIntent'
+
+type T = (key: string, vars?: Record<string, string | number>) => string
+
+/** businessErrorMessage + the refusals only the sales forms can meet. */
+export function salesErrorMessage(
+  t: T,
+  res: { code?: string | undefined; message?: string | undefined }
+): string {
+  if (res.message?.includes('sales_order_has_deliveries')) {
+    return t('commerce.err.sales_order_has_deliveries')
+  }
+  return businessErrorMessage(t, res)
+}
 
 export const QUOTE_STATUSES = ['draft', 'sent', 'accepted', 'rejected', 'invoiced'] as const
 export const ORDER_STATUSES = ['draft', 'confirmed', 'invoiced', 'cancelled'] as const

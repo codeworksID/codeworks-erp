@@ -77,13 +77,13 @@ the new ones, with `.bak-pre-restore` in their name.
 
 ## Where the files are
 
+The files are in `%APPDATA%\com.codeworks.erp.desktop`, the data folder of the app.
+
 | File | Contents |
 | --- | --- |
 | `erp.db` | Company 1, all users and the list of companies |
 | `companies/company-2.db`, `company-3.db`, ... | The other companies |
 | `exports/company-2/`, ... | Files saved by the other companies |
-
-If the database is encrypted, every company file uses the same key.
 
 ## What is not included
 

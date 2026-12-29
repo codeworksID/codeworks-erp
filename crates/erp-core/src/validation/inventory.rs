@@ -8,9 +8,10 @@
 use serde_json::{Map, Value};
 
 use crate::validate::{
-    decimal_regex, is_zero_decimal, optional_bool, optional_integer_range, optional_nullable_enum,
-    optional_nullable_string_len, optional_nullable_string_max, optional_string,
-    optional_string_len, require_array, require_enum, require_string_len,
+    decimal_regex, is_zero_decimal, not_blank, optional_bool, optional_integer_range,
+    optional_nullable_enum, optional_nullable_string_len, optional_nullable_string_max,
+    optional_string, optional_string_len, require_array, require_enum, require_name,
+    require_string_len,
 };
 
 const EFAKTUR_ITEM_KINDS: [&str; 2] = ["A", "B"];
@@ -107,7 +108,7 @@ fn create_item(object: &Map<String, Value>) -> Result<(), String> {
     if object.get("sku").is_some_and(|value| value.is_null()) {
         return Err("sku: not a string".to_string());
     }
-    require_string_len(object, "name", 1, None)?;
+    require_name(object)?;
     optional_string_len(object, "uom", 1, None)?;
     optional_decimal(object, "defaultCost", false)?;
     optional_decimal(object, "sellPrice", false)?;
@@ -133,6 +134,7 @@ fn update_item(object: &Map<String, Value>) -> Result<(), String> {
     require_string_len(object, "id", 1, None)?;
     optional_string_len(object, "sku", 1, None)?;
     optional_string_len(object, "name", 1, None)?;
+    not_blank(object)?;
     optional_string_len(object, "uom", 1, None)?;
     optional_decimal(object, "defaultCost", false)?;
     optional_decimal(object, "sellPrice", false)?;

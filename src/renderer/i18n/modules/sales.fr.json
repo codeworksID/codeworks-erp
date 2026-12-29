@@ -555,5 +555,13 @@
   "projects.form.pph42@world": "Taxe retenue par le client %",
   "projects.form.pph42Hint@world": "Saisissez 0 si le client paie la totalité.",
   "projects.wh.pph42@world": "Taxe retenue",
-  "projects.wh.hint42@world": "Si le client retient la taxe et paie le reste, enregistrez-le ici : la facture est soldée. Conservez l’attestation de retenue."
+  "projects.wh.hint42@world": "Si le client retient la taxe et paie le reste, enregistrez-le ici : la facture est soldée. Conservez l’attestation de retenue.",
+  "sales.creditNote.taxFromInvoice": "(comme sur la facture)",
+  "sales.progress.partly_delivered": "Livré en partie",
+  "sales.progress.delivered": "Livré, non facturé",
+  "sales.progress.partly_invoiced": "Facturé en partie",
+  "sales.progress.services_left": "Services non facturés",
+  "sales.detail.invoiceDelivery": "Créer la facture de {number}",
+  "sales.detail.deliveryInvoiced": "Facture enregistrée comme brouillon",
+  "sales.detail.openDeliveries": "Ouvrir les bons de livraison"
 }

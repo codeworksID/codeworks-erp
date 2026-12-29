@@ -4,7 +4,7 @@
  * (BR-53-GST-SG) and the national rules of the BIS 3.0 countries.
  */
 import { readFileSync } from 'node:fs'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import {
   applyRegion,
   CUST,
@@ -25,8 +25,6 @@ import {
 import { signInBoth } from './fixtures'
 import { BACKENDS, T0 } from './harness'
 import { startWithHost } from './host-kit'
-
-vi.mock('electron', async () => (await import('./host-kit')).hostElectronMock('einvoice-peppol'))
 
 interface World {
   country: string

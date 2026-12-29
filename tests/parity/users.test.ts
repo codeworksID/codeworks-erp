@@ -1,7 +1,7 @@
 /**
  * Parity — user management (users:list / create / update / resetPassword).
  *
- * Runs against the TypeScript backend (oracle) and the Rust port.
+ * Runs against the Rust core.
  *
  * Covered:
  *   - list: shape, order, last sign-in, soft-deleted users hidden;
@@ -17,10 +17,8 @@
  *   - plan multi-company: every listed user carries `member` (a member of
  *     the current company); the audit JSON keeps its eight keys.
  */
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { BACKENDS, type Backend, login, ROOT, STAFF, T0 } from './harness'
-
-vi.mock('electron', async () => (await import('./electron-mock')).electronMock)
 
 const ADMIN_WINDOW = 1
 const STAFF_WINDOW = 2

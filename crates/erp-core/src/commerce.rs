@@ -352,7 +352,8 @@ pub(crate) fn build_doc_filter(
         where_clauses.push(
             "d.status = 'posted' AND d.due_at_utc IS NOT NULL AND d.due_at_utc < ?".to_string(),
         );
-        params.push(SqlValue::Integer(opts.now));
+        // Due today is not late yet.
+        params.push(SqlValue::Integer(crate::localtime::day_start(opts.now)));
     }
     if let Some(search) = filter.search.as_deref() {
         let search = jsfmt::js_trim(search);
@@ -570,6 +571,31 @@ pub(crate) fn compute_document_totals_with(
         tax_amount,
         total: plus20(subtotal, tax_amount),
     })
+}
+
+/// A line's unit price without the tax inside it: what goods are worth in
+/// stock and what a service costs. An exclusive price is returned as is.
+pub(crate) fn net_unit_price(line: &ComputedLine, prices_include_tax: bool) -> Decimal {
+    if !prices_include_tax {
+        return line.unit_price;
+    }
+    line.subtotal
+        .checked_div(line.qty)
+        .unwrap_or(line.unit_price)
+}
+
+/// The order line's tax code, for a bill or invoice made from its receipt or
+/// delivery. The agreed rate always wins: a code that was switched off or
+/// changed its rate since is left out instead of refusing the document.
+pub(crate) fn carried_tax_code(
+    conn: &Connection,
+    code_id: Option<&str>,
+    rate: &str,
+    side: &str,
+) -> Option<String> {
+    let resolved = crate::taxes::resolve_line_tax_code(conn, code_id, Some(rate), side).ok()?;
+    let same = jsfmt::parse_decimal(&resolved.tax_rate).ok()? == jsfmt::parse_decimal(rate).ok()?;
+    resolved.tax_code_id.filter(|_| same)
 }
 
 // ── FX ──────────────────────────────────────────────────────────────────
@@ -1581,5 +1607,233 @@ mod tests {
         assert_eq!(mirrored.1.as_deref(), Some("10.0000"));
         assert_eq!(mirrored.2, "0.0000");
         assert_eq!(mirrored.3, "160000.0000");
+    }
+
+    // ── Tax engine, ported from tests/tax-engine.test.ts ────────────────
+
+    fn tax_options_for(rounding: TaxRounding, base_currency: &str) -> TaxOptions {
+        TaxOptions {
+            prices_include_tax: false,
+            rounding,
+            base_currency: base_currency.to_string(),
+        }
+    }
+
+    /// `down`, IDR base: an Indonesian company.
+    fn indonesian() -> TaxOptions {
+        tax_options_for(TaxRounding::Down, "IDR")
+    }
+
+    fn half_up_usd() -> TaxOptions {
+        tax_options_for(TaxRounding::HalfUp, "USD")
+    }
+
+    fn inclusive(options: TaxOptions) -> TaxOptions {
+        TaxOptions {
+            prices_include_tax: true,
+            ..options
+        }
+    }
+
+    fn taxable(qty: &str, unit_price: &str, rate: &str) -> TaxableLine {
+        TaxableLine {
+            qty: qty.to_string(),
+            unit_price: unit_price.to_string(),
+            tax_rate: Some(rate.to_string()),
+            tax_key: None,
+        }
+    }
+
+    fn coded(line: TaxableLine, key: &str) -> TaxableLine {
+        TaxableLine {
+            tax_key: Some(key.to_string()),
+            ..line
+        }
+    }
+
+    /// `[subtotal, tax, total]` of the document, then of every line.
+    fn totals(currency: &str, lines: &[TaxableLine], options: &TaxOptions) -> Vec<[String; 3]> {
+        let result = compute_document_totals_with(currency, lines, options).expect("totals");
+        let text = |subtotal: &Decimal, tax: &Decimal, total: &Decimal| {
+            [
+                money::money(subtotal),
+                money::money(tax),
+                money::money(total),
+            ]
+        };
+        let mut out = vec![text(&result.subtotal, &result.tax_amount, &result.total)];
+        out.extend(
+            result
+                .lines
+                .iter()
+                .map(|line| text(&line.subtotal, &line.tax, &line.total)),
+        );
+        out
+    }
+
+    fn tax_of(currency: &str, lines: &[TaxableLine], options: &TaxOptions) -> String {
+        totals(currency, lines, options)[0][1].clone()
+    }
+
+    #[test]
+    fn tax_is_rounded_down_per_rate_group_and_the_last_line_takes_the_rest() {
+        // DPP 2030 x 11% = 223.3 -> 223; 111.65 -> 111, then 223 - 111 = 112.
+        let lines = [
+            taxable("1", "1015", "11"),
+            taxable("1", "1015", "11"),
+            taxable("3", "100", "0"),
+        ];
+        let want = [
+            ["2330.0000", "223.0000", "2553.0000"],
+            ["1015.0000", "111.0000", "1126.0000"],
+            ["1015.0000", "112.0000", "1127.0000"],
+            ["300.0000", "0.0000", "300.0000"],
+        ];
+        assert_eq!(totals("IDR", &lines, &indonesian()), want);
+        assert_eq!(totals("IDR", &lines, &TaxOptions::default()), want);
+    }
+
+    #[test]
+    fn rounds_down_only_in_the_base_currency_with_the_down_rule() {
+        // 10.05 x 11% = 1.1055; 1015 x 11% = 111.65.
+        let dollars = [taxable("1", "10.05", "11")];
+        let rupiah = [taxable("1", "1015", "11")];
+        assert_eq!(tax_of("USD", &dollars, &indonesian()), "1.1100");
+        assert_eq!(tax_of("USD", &dollars, &half_up_usd()), "1.1100");
+        let down_usd = tax_options_for(TaxRounding::Down, "USD");
+        assert_eq!(tax_of("USD", &dollars, &down_usd), "1.1000");
+        assert_eq!(tax_of("IDR", &rupiah, &down_usd), "112.0000");
+        assert_eq!(tax_of("IDR", &rupiah, &indonesian()), "111.0000");
+        // half_up never rounds down, even in the base currency.
+        let half_up_idr = tax_options_for(TaxRounding::HalfUp, "IDR");
+        assert_eq!(tax_of("IDR", &rupiah, &half_up_idr), "112.0000");
+    }
+
+    #[test]
+    fn decimals_come_from_the_currency_catalogue() {
+        // JPY has none: 111.65 -> 112, or 111 in a JPY company that rounds down.
+        let yen = [taxable("1", "1015", "11")];
+        assert_eq!(tax_of("JPY", &yen, &half_up_usd()), "112.0000");
+        let down_jpy = tax_options_for(TaxRounding::Down, "JPY");
+        assert_eq!(tax_of("JPY", &yen, &down_jpy), "111.0000");
+        // KWD has three: 10.005 x 11% = 1.10055 -> 1.101, or 1.100 down.
+        let dinar = [taxable("1", "10.005", "11")];
+        assert_eq!(
+            totals("KWD", &dinar, &half_up_usd()),
+            [
+                ["10.0050", "1.1010", "11.1060"],
+                ["10.0050", "1.1010", "11.1060"],
+            ]
+        );
+        let down_kwd = tax_options_for(TaxRounding::Down, "KWD");
+        assert_eq!(tax_of("KWD", &dinar, &down_kwd), "1.1000");
+        // A code missing from the catalogue has two.
+        let unknown = [taxable("1", "10.05", "11")];
+        assert_eq!(tax_of("ZZZ", &unknown, &half_up_usd()), "1.1100");
+    }
+
+    #[test]
+    fn inclusive_prices_back_the_tax_out_of_one_line() {
+        // 1000 x 11 / 111 = 99.099.. -> 99.
+        assert_eq!(
+            totals(
+                "IDR",
+                &[taxable("1", "1000", "11")],
+                &inclusive(indonesian())
+            ),
+            [
+                ["901.0000", "99.0000", "1000.0000"],
+                ["901.0000", "99.0000", "1000.0000"],
+            ]
+        );
+        // 1100 / 111 = 9.9099.. -> 9.91.
+        assert_eq!(
+            totals(
+                "USD",
+                &[taxable("2", "50", "11")],
+                &inclusive(half_up_usd())
+            ),
+            [
+                ["90.0900", "9.9100", "100.0000"],
+                ["90.0900", "9.9100", "100.0000"],
+            ]
+        );
+    }
+
+    #[test]
+    fn inclusive_group_tax_is_split_and_the_last_line_takes_the_rest() {
+        // Per line 110.55 / 111 = 0.9959.. -> 1.00; group 331.65 / 111 -> 2.99.
+        let lines = [
+            taxable("1", "10.05", "11"),
+            taxable("1", "10.05", "11"),
+            taxable("1", "10.05", "11"),
+        ];
+        assert_eq!(
+            totals("USD", &lines, &inclusive(half_up_usd())),
+            [
+                ["27.1600", "2.9900", "30.1500"],
+                ["9.0500", "1.0000", "10.0500"],
+                ["9.0500", "1.0000", "10.0500"],
+                ["9.0600", "0.9900", "10.0500"],
+            ]
+        );
+    }
+
+    #[test]
+    fn inclusive_prices_with_several_rates() {
+        // 11%: 1009 -> 99.99.. -> 99, group 2018 -> 199, line 4 takes 100.
+        // 12%: 1120 x 12 / 112 = 120 exactly.
+        let lines = [
+            taxable("1", "1009", "11"),
+            taxable("1", "500", "0"),
+            taxable("1", "1120", "12"),
+            taxable("1", "1009", "11"),
+        ];
+        assert_eq!(
+            totals("IDR", &lines, &inclusive(indonesian())),
+            [
+                ["3319.0000", "319.0000", "3638.0000"],
+                ["910.0000", "99.0000", "1009.0000"],
+                ["500.0000", "0.0000", "500.0000"],
+                ["1000.0000", "120.0000", "1120.0000"],
+                ["909.0000", "100.0000", "1009.0000"],
+            ]
+        );
+    }
+
+    #[test]
+    fn equal_rates_under_different_tax_codes_stay_separate() {
+        let line = || taxable("1", "1015", "11");
+        // Separate: 111.65 -> 111 twice; one group would give 223.
+        assert_eq!(
+            totals(
+                "IDR",
+                &[coded(line(), "code:A"), coded(line(), "code:B")],
+                &indonesian()
+            ),
+            [
+                ["2030.0000", "222.0000", "2252.0000"],
+                ["1015.0000", "111.0000", "1126.0000"],
+                ["1015.0000", "111.0000", "1126.0000"],
+            ]
+        );
+        // A code line and a plain line are two groups as well.
+        let mixed = [coded(line(), "code:A"), line()];
+        assert_eq!(tax_of("IDR", &mixed, &indonesian()), "222.0000");
+        // One code is one group.
+        let same = [coded(line(), "code:A"), coded(line(), "code:A")];
+        assert_eq!(tax_of("IDR", &same, &indonesian()), "223.0000");
+    }
+
+    /// decimal.js kept 20 digits of 19/119 and lost the last unit here
+    /// (9091.499 and 76); the exact answers are 9091.5 and 76.5 -> 77.
+    #[test]
+    fn inclusive_tax_that_comes_out_even_is_not_rounded_away() {
+        let down_kwd = inclusive(tax_options_for(TaxRounding::Down, "KWD"));
+        let german = [taxable("0.5", "113883", "19")];
+        assert_eq!(tax_of("KWD", &german, &down_kwd), "9091.5000");
+        let half_up_idr = inclusive(tax_options_for(TaxRounding::HalfUp, "IDR"));
+        let half = [taxable("1", "376.5", "25.5")];
+        assert_eq!(tax_of("IDR", &half, &half_up_idr), "77.0000");
     }
 }

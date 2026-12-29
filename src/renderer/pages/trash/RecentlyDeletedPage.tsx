@@ -78,6 +78,7 @@ export function RecentlyDeletedPage() {
   const toast = toastCtx?.toast ?? null
 
   const [items, setItems] = useState<TrashItem[]>([])
+  const [olderLeftOut, setOlderLeftOut] = useState(false)
   const [loading, setLoading] = useState<boolean>(true)
   const [error, setError] = useState<string | null>(null)
   const [selected, setSelected] = useState<TrashItem | null>(null)
@@ -96,6 +97,7 @@ export function RecentlyDeletedPage() {
         return
       }
       setItems(res.items)
+      setOlderLeftOut(res.olderLeftOut === true)
     } catch (err) {
       setError(t('trash.error.load', { reason: plainError(err) }))
     } finally {
@@ -310,6 +312,12 @@ export function RecentlyDeletedPage() {
           testId="trash-filter"
           ariaLabel={t('trash.column.module')}
         />
+      )}
+
+      {olderLeftOut && (
+        <p className="text-sm text-muted-foreground" data-testid="trash-older-left-out">
+          {t('trash.olderLeftOut')}
+        </p>
       )}
 
       <div className="flex min-h-0 flex-1 flex-col">

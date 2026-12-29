@@ -9,12 +9,13 @@ use rusqlite::{params, Connection, OptionalExtension, Transaction};
 use rust_decimal::{Decimal, RoundingStrategy};
 use serde_json::{json, Value};
 
-use crate::accounting::{require_system_account, LedgerError};
+use crate::accounting::{memo_text, require_system_account, LedgerError};
 use crate::audit::{self, Entry};
 use crate::bank;
 use crate::commerce::{self, BaseGlLine, BaseJournalInput, GlSide};
 use crate::inventory;
 use crate::jsfmt::{js_number_to_string, js_trim, round_significant, to_fixed};
+use crate::localtime;
 use crate::money::money;
 use crate::party_summary;
 use crate::sales;
@@ -1100,13 +1101,13 @@ fn costs_of(conn: &Connection, id: &str) -> PResult<Vec<Value>> {
     let mut statement = conn.prepare(
         "SELECT c.id, c.kind, c.category, c.date, c.description, c.item_id, it.name AS item_name, \
                 c.qty, c.unit_cost, c.amount, c.account_code, c.cash_account_code, c.rebillable, \
-                c.invoice_id, c.voided_at \
+                c.invoice_id, c.voided_at, c.rowid \
          FROM project_costs c LEFT JOIN items it ON it.id = c.item_id \
-         WHERE c.project_id = ? ORDER BY c.date DESC, c.rowid DESC",
+         WHERE c.project_id = ?",
     )?;
     let rows = statement
         .query_map(params![id], |row| {
-            Ok((
+            let cost = (
                 row.get::<_, String>(0)?,
                 row.get::<_, String>(1)?,
                 row.get::<_, String>(2)?,
@@ -1122,9 +1123,11 @@ fn costs_of(conn: &Connection, id: &str) -> PResult<Vec<Value>> {
                 row.get::<_, i64>(12)?,
                 row.get::<_, Option<String>>(13)?,
                 row.get::<_, Option<i64>>(14)?,
-            ))
+            );
+            Ok((cost.3, row.get(15)?, cost))
         })?
         .collect::<Result<Vec<_>, _>>()?;
+    let rows = localtime::newest_day_first(rows, 0, -1);
     Ok(rows
         .into_iter()
         .map(
@@ -1929,12 +1932,7 @@ pub(crate) fn issue_material(
         .filter(|value| !value.is_empty())
         .unwrap_or(item_name);
     let tx = conn.unchecked_transaction()?;
-    let warehouse = inventory::ensure_default_warehouse(&tx, now)?;
-    let warehouse_id = warehouse
-        .get("id")
-        .and_then(Value::as_str)
-        .unwrap_or_default()
-        .to_string();
+    let warehouse_id = commerce::default_warehouse_id(&tx, now)?;
     let qty_text = canonical(&qty);
     let inline_lots = stock_lots::parse_inline_lots(payload)?;
     let lot_allocation = stock_lots::resolve_line_lots(
@@ -2114,7 +2112,7 @@ pub(crate) fn void_cost(
         "project_cost",
         &id,
         "project_cost_void",
-        "Void project cost",
+        memo_text(&tx, "Batal biaya proyek", "Void project cost"),
     )
     .map_err(Failure::from)?;
     tx.execute(

@@ -5,7 +5,7 @@
  * projects:billProgress (down-payment recovery) and
  * projects:recordWithholding (PPh 4(2) final).
  *
- * Runs against the TypeScript backend (oracle) and the Rust port.
+ * Runs against the Rust core.
  *
  * Covered:
  *   - the RAB: lines (qty kept as Decimal.toString, money at 4 dp, sort
@@ -24,7 +24,7 @@
  *
  * Every instant is T0 (2027-01-15T08:00Z) or close to it.
  */
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import {
   ADMIN_WINDOW,
   DAY,
@@ -44,14 +44,6 @@ import {
   NANOID,
   unauthenticated,
 } from './projects-kit'
-
-vi.mock('electron', async () => {
-  const { electronMock } = await import('./electron-mock')
-  const { tmpdir: tmp } = await import('node:os')
-  const { join: j } = await import('node:path')
-  const dir = j(tmp(), 'erp-parity-ts-construction')
-  return { ...electronMock, app: { ...electronMock.app, getPath: () => dir } }
-})
 
 const CONSTRUCTION_CHANNELS = [
   'construction:get',

@@ -7,9 +7,13 @@ use serde_json::{json, Value};
 use crate::audit::{self, Entry};
 use crate::dispatch::Core;
 use crate::guard;
-use crate::offsite_channels;
+use crate::schedule;
 use crate::snapshot;
 use crate::validate;
+
+pub mod job;
+
+use job::Purpose;
 
 pub(crate) fn handle(
     core: &mut Core,
@@ -26,47 +30,34 @@ pub(crate) fn handle(
 }
 
 fn failure(err: &crate::error::CoreError) -> Value {
-    json!({ "ok": false, "reason": err.to_string() })
+    json!({ "ok": false, "reason": snapshot::reason(err) })
 }
 
+/// Only takes hold of the books: the dispatcher hands the rest of the work to
+/// its caller, and the answer comes from `Core::finish_backup`.
 fn create_now(core: &mut Core, ctx_actor: Option<&str>) -> Value {
-    let now = core.now();
-    let meta = match core.create_snapshot("manual") {
-        Ok(meta) => meta,
-        Err(err) => return failure(&err),
-    };
-    if let Err(err) = audit::write(
-        &core.conn,
-        now,
-        ctx_actor,
-        Entry {
-            actor: None,
-            entity: "backup",
-            entity_id: &meta.path,
-            action: "backup",
-            before: None,
-            after: Some(json!({
-                "path": meta.path,
-                "sizeBytes": meta.size_bytes,
-                "sha256": meta.sha256,
-            })),
-        },
-    ) {
-        return failure(&err);
+    match core.begin_backup(Purpose::Manual, ctx_actor) {
+        Ok(backup) => core.hand_over(backup),
+        Err(error) => failure(&error),
     }
-    offsite_channels::copy_after_snapshot(core, Path::new(&meta.path));
-    json!({ "ok": true, "meta": meta.to_json() })
 }
 
 fn list(core: &Core) -> Value {
-    let Some((_, backups_dir)) = core.backup_dirs() else {
+    let Some((data_dir, backups_dir)) = core.backup_dirs() else {
         return json!({ "ok": true, "snapshots": [] });
     };
     let snapshots: Vec<Value> = snapshot::list_snapshots(&backups_dir, None)
-        .iter()
-        .map(snapshot::SnapshotMeta::to_json)
+        .into_iter()
+        .map(|mut meta| {
+            meta.missing = snapshot::missing_companies(Path::new(&meta.path));
+            meta.to_json()
+        })
         .collect();
-    json!({ "ok": true, "snapshots": snapshots })
+    let mut answer = json!({ "ok": true, "snapshots": snapshots });
+    if let Some(problem) = schedule::problem(&data_dir) {
+        answer["problem"] = problem.to_json();
+    }
+    answer
 }
 
 fn prune(core: &mut Core, payload: &Value, ctx_actor: Option<&str>) -> Value {
@@ -77,7 +68,7 @@ fn prune(core: &mut Core, payload: &Value, ctx_actor: Option<&str>) -> Value {
         .get("keep")
         .and_then(validate::json_integer)
         .unwrap_or(7) as usize;
-    let deleted = snapshot::prune_snapshots(&backups_dir, keep, None);
+    let deleted = snapshot::prune_snapshots(&backups_dir, keep, None, core.now_ms());
     if !deleted.is_empty() {
         let written = audit::write(
             &core.conn,

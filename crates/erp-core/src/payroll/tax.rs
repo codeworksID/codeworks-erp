@@ -556,3 +556,312 @@ pub fn compute_line(input: &LineInput, config: &PayrollConfig) -> LineResult {
         employer_bpjs: whole(employer_bpjs),
     }
 }
+
+/// Ported from `tests/payroll-tax.test.ts` and `tests/payroll-plus.test.ts`.
+/// The published tables are copied from `src/main/payroll/tax.ts`
+/// (PP 58/2023), not from the tables above.
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn dec(value: i64) -> Decimal {
+        Decimal::from(value)
+    }
+
+    fn line() -> LineInput {
+        let zero = || "0".to_string();
+        LineInput {
+            ptkp: "TK/0".to_string(),
+            salary: "10000000".to_string(),
+            allowance: zero(),
+            overtime: zero(),
+            overtime_pay: zero(),
+            daily_allowance: zero(),
+            bonus: zero(),
+            thr: zero(),
+            unpaid_deduction: zero(),
+            other_deduction: zero(),
+            loan_deduction: zero(),
+            bpjs_kesehatan: false,
+            bpjs_ketenagakerjaan: false,
+            final_period: false,
+            months_worked: 1,
+            ytd_gross: zero(),
+            ytd_pph21: zero(),
+            ytd_deductible: zero(),
+        }
+    }
+
+    #[test]
+    fn ter_tables_are_the_published_ones() {
+        const PUBLISHED_A: [(i64, &str); 44] = [
+            (5_400_000, "0"),
+            (5_650_000, "0.25"),
+            (5_950_000, "0.5"),
+            (6_300_000, "0.75"),
+            (6_750_000, "1"),
+            (7_500_000, "1.25"),
+            (8_550_000, "1.5"),
+            (9_650_000, "1.75"),
+            (10_050_000, "2"),
+            (10_350_000, "2.25"),
+            (10_700_000, "2.5"),
+            (11_050_000, "3"),
+            (11_600_000, "3.5"),
+            (12_500_000, "4"),
+            (13_750_000, "5"),
+            (15_100_000, "6"),
+            (16_950_000, "7"),
+            (19_750_000, "8"),
+            (24_150_000, "9"),
+            (26_450_000, "10"),
+            (28_000_000, "11"),
+            (30_050_000, "12"),
+            (32_400_000, "13"),
+            (35_400_000, "14"),
+            (39_100_000, "15"),
+            (43_850_000, "16"),
+            (47_800_000, "17"),
+            (51_400_000, "18"),
+            (56_300_000, "19"),
+            (62_200_000, "20"),
+            (68_600_000, "21"),
+            (77_500_000, "22"),
+            (89_000_000, "23"),
+            (103_000_000, "24"),
+            (125_000_000, "25"),
+            (157_000_000, "26"),
+            (206_000_000, "27"),
+            (337_000_000, "28"),
+            (454_000_000, "29"),
+            (550_000_000, "30"),
+            (695_000_000, "31"),
+            (910_000_000, "32"),
+            (1_400_000_000, "33"),
+            (i64::MAX, "34"),
+        ];
+
+        const PUBLISHED_B: [(i64, &str); 40] = [
+            (6_200_000, "0"),
+            (6_500_000, "0.25"),
+            (6_850_000, "0.5"),
+            (7_300_000, "0.75"),
+            (9_200_000, "1"),
+            (10_750_000, "1.5"),
+            (11_250_000, "2"),
+            (11_600_000, "2.5"),
+            (12_600_000, "3"),
+            (13_600_000, "4"),
+            (14_950_000, "5"),
+            (16_400_000, "6"),
+            (18_450_000, "7"),
+            (21_850_000, "8"),
+            (26_000_000, "9"),
+            (27_700_000, "10"),
+            (29_350_000, "11"),
+            (31_450_000, "12"),
+            (33_950_000, "13"),
+            (37_100_000, "14"),
+            (41_100_000, "15"),
+            (45_800_000, "16"),
+            (49_500_000, "17"),
+            (53_800_000, "18"),
+            (58_500_000, "19"),
+            (64_000_000, "20"),
+            (71_000_000, "21"),
+            (80_000_000, "22"),
+            (93_000_000, "23"),
+            (109_000_000, "24"),
+            (129_000_000, "25"),
+            (163_000_000, "26"),
+            (211_000_000, "27"),
+            (374_000_000, "28"),
+            (459_000_000, "29"),
+            (555_000_000, "30"),
+            (704_000_000, "31"),
+            (957_000_000, "32"),
+            (1_405_000_000, "33"),
+            (i64::MAX, "34"),
+        ];
+
+        const PUBLISHED_C: [(i64, &str); 41] = [
+            (6_600_000, "0"),
+            (6_950_000, "0.25"),
+            (7_350_000, "0.5"),
+            (7_800_000, "0.75"),
+            (8_850_000, "1"),
+            (9_800_000, "1.25"),
+            (10_950_000, "1.5"),
+            (11_200_000, "1.75"),
+            (12_050_000, "2"),
+            (12_950_000, "3"),
+            (14_150_000, "4"),
+            (15_550_000, "5"),
+            (17_050_000, "6"),
+            (19_500_000, "7"),
+            (22_700_000, "8"),
+            (26_600_000, "9"),
+            (28_100_000, "10"),
+            (30_100_000, "11"),
+            (32_600_000, "12"),
+            (35_400_000, "13"),
+            (38_900_000, "14"),
+            (43_000_000, "15"),
+            (47_400_000, "16"),
+            (51_200_000, "17"),
+            (55_800_000, "18"),
+            (60_400_000, "19"),
+            (66_700_000, "20"),
+            (74_500_000, "21"),
+            (83_200_000, "22"),
+            (95_600_000, "23"),
+            (110_000_000, "24"),
+            (134_000_000, "25"),
+            (169_000_000, "26"),
+            (221_000_000, "27"),
+            (390_000_000, "28"),
+            (463_000_000, "29"),
+            (561_000_000, "30"),
+            (709_000_000, "31"),
+            (965_000_000, "32"),
+            (1_419_000_000, "33"),
+            (i64::MAX, "34"),
+        ];
+
+        assert_eq!(TER_A, PUBLISHED_A);
+        assert_eq!(TER_B, PUBLISHED_B);
+        assert_eq!(TER_C, PUBLISHED_C);
+        // Every bound is inclusive; one rupiah more is the next bracket.
+        for (category, table) in [
+            ("A", &PUBLISHED_A[..]),
+            ("B", &PUBLISHED_B[..]),
+            ("C", &PUBLISHED_C[..]),
+        ] {
+            for pair in table.windows(2) {
+                let ((upper, rate), (next_upper, next_rate)) = (pair[0], pair[1]);
+                assert!(next_upper > upper);
+                assert_eq!(ter_rate(category, dec(upper)), rate, "{category} {upper}");
+                assert_eq!(
+                    ter_rate(category, dec(upper + 1)),
+                    next_rate,
+                    "{category} {upper} + 1"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn ter_categories_follow_ptkp() {
+        for (status, category) in [
+            ("TK/0", "A"),
+            ("TK/1", "A"),
+            ("K/0", "A"),
+            ("TK/2", "B"),
+            ("TK/3", "B"),
+            ("K/1", "B"),
+            ("K/2", "B"),
+            ("K/3", "C"),
+        ] {
+            assert_eq!(ter_category(status), category, "{status}");
+        }
+    }
+
+    #[test]
+    fn ptkp_amounts() {
+        // Rp54 jt, + Rp4,5 jt if married, + Rp4,5 jt per dependent.
+        for (status, amount) in [
+            ("TK/0", 54_000_000),
+            ("TK/1", 58_500_000),
+            ("TK/2", 63_000_000),
+            ("TK/3", 67_500_000),
+            ("K/0", 58_500_000),
+            ("K/1", 63_000_000),
+            ("K/2", 67_500_000),
+            ("K/3", 72_000_000),
+        ] {
+            assert_eq!(ptkp_amount(status), dec(amount), "{status}");
+        }
+    }
+
+    #[test]
+    fn pasal17_layers_are_progressive() {
+        assert_eq!(pasal17(dec(60_000_000)), dec(3_000_000));
+        assert_eq!(pasal17(dec(100_000_000)), dec(9_000_000));
+        // 3m + 28.5m + 62.5m + 30% of 500m = 244m.
+        assert_eq!(pasal17(dec(1_000_000_000)), dec(244_000_000));
+    }
+
+    #[test]
+    fn ordinary_months_use_ter_on_the_monthly_gross() {
+        let result = compute_line(&line(), &PayrollConfig::default());
+        assert_eq!(result.ter_category, "A");
+        assert_eq!(result.ter_rate, Some(2.0));
+        assert_eq!(result.pph21, "200000");
+        assert_eq!(result.net_pay, "9800000");
+    }
+
+    #[test]
+    fn december_trues_the_year_up_with_pasal17() {
+        // 11 x 200,000 withheld; 120m - 6m biaya jabatan - 54m PTKP = 60m -> 3m.
+        let result = compute_line(
+            &LineInput {
+                final_period: true,
+                months_worked: 12,
+                ytd_gross: "110000000".to_string(),
+                ytd_pph21: "2200000".to_string(),
+                ..line()
+            },
+            &PayrollConfig::default(),
+        );
+        assert_eq!(result.ter_rate, None);
+        assert_eq!(result.pph21, "800000");
+        assert_eq!(result.net_pay, "9200000");
+    }
+
+    #[test]
+    fn bpjs_caps_taxable_benefits_and_employee_shares() {
+        let result = compute_line(
+            &LineInput {
+                salary: "15000000".to_string(),
+                allowance: "1000000".to_string(),
+                bpjs_kesehatan: true,
+                bpjs_ketenagakerjaan: true,
+                ..line()
+            },
+            &PayrollConfig::default(),
+        );
+        // Kesehatan on the 12m cap; JP on the 10,547,400 cap; the rest on 16m.
+        assert_eq!(result.kes_employer, "480000");
+        assert_eq!(result.kes_employee, "120000");
+        assert_eq!(result.jht_employee, "320000");
+        assert_eq!(result.jht_employer, "592000");
+        assert_eq!(result.jp_employee, "105474");
+        assert_eq!(result.jp_employer, "210948");
+        assert_eq!(result.jkk, "38400");
+        assert_eq!(result.jkm, "48000");
+        // 16m + 38,400 + 48,000 + 480,000 -> TER A 7%.
+        assert_eq!(result.taxable_gross, "16566400");
+        assert_eq!(result.ter_rate, Some(7.0));
+        assert_eq!(result.pph21, "1159648");
+        assert_eq!(result.net_pay, "14294878");
+    }
+
+    #[test]
+    fn overtime_follows_kepmenaker_102_2004() {
+        // Wage 3,460,000 / 173 = 20,000 an hour.
+        let hours = |workday: (&str, &str), restday: (&str, &str)| {
+            overtime_pay(&OvertimeInput {
+                wage: dec(3_460_000),
+                divisor: "173",
+                workday_hours: workday.0,
+                workday_days: workday.1,
+                restday_hours: restday.0,
+                restday_days: restday.1,
+            })
+        };
+        // 5 hours over 2 days: 2 x 1.5 + 3 x 2 = 9.
+        assert_eq!(hours(("5", "2"), ("0", "0")), dec(180_000));
+        // 10 hours on one rest day: 8 x 2 + 1 x 3 + 1 x 4 = 23.
+        assert_eq!(hours(("0", "0"), ("10", "1")), dec(460_000));
+    }
+}

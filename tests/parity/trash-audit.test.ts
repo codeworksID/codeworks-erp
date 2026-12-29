@@ -2,7 +2,7 @@
  * Parity — Recently Deleted (trash:list, trash:restore) and the audit log
  * viewer (audit:list, audit:entities).
  *
- * Runs against the TypeScript backend (oracle) and the Rust port.
+ * Runs against the Rust core.
  *
  * The deleted documents (items, quotes, orders, invoices, bills, journal
  * entries) belong to later-ported modules, so they are inserted with SQL;
@@ -24,7 +24,7 @@
  *   - audit:entities: distinct, binary-sorted;
  *   - request validation and the IPC guard (auth, admin).
  */
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import {
   ADMIN_WINDOW,
   DAY,
@@ -38,14 +38,6 @@ import {
   STAFF_WINDOW,
 } from './fixtures'
 import { BACKENDS, type Envelope, login, ROOT, STAFF, T0 } from './harness'
-
-vi.mock('electron', async () => {
-  const { electronMock } = await import('./electron-mock')
-  const { tmpdir: tmp } = await import('node:os')
-  const { join: j } = await import('node:path')
-  const dir = j(tmp(), 'erp-parity-ts-trash-audit')
-  return { ...electronMock, app: { ...electronMock.app, getPath: () => dir } }
-})
 
 const GUEST_WINDOW = 3
 const PII = ['password', 'token', 'secret', 'key', 'hash', 'cookie', 'authorization']

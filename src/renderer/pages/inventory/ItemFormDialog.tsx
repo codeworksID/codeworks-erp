@@ -164,6 +164,7 @@ export function ItemFormDialog({
   }>({})
   const [formError, setFormError] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
+  const [formKey, setFormKey] = useState(0)
   const [expenseAccounts, setExpenseAccounts] = useState<Account[]>([])
   const [suppliers, setSuppliers] = useState<Supplier[]>([])
   // True until `lots:getItemSettings` answered for the current item; save is
@@ -257,6 +258,7 @@ export function ItemFormDialog({
   }, [itemId, open])
 
   const resetNew = useCallback(() => {
+    setFormKey((n) => n + 1)
     setDraft({ ...EMPTY, tracking: 'none' })
     setErrors({})
     setFormError(null)
@@ -415,7 +417,7 @@ export function ItemFormDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-lg max-h-[90vh] overflow-y-auto">
+      <DialogContent formKey={formKey} className="sm:max-w-lg max-h-[90vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>{isEdit ? t('inventory.editItem') : t('inventory.newItem')}</DialogTitle>
           <DialogDescription>

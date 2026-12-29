@@ -69,9 +69,9 @@ const range = { accountId: z.string().min(1), from: epoch.optional(), to: epoch.
 export const bankChannels = {
   'cashAccounts:list': {
     channel: 'cashAccounts:list',
-    description: 'List cash / bank accounts with their ledger balance',
+    description: 'List cash / bank accounts with their ledger balance as of today',
     requestSchema: z.object({ includeInactive: z.boolean().optional() }),
-    responseSchema: ok({ accounts: z.array(cashAccountSchema) }),
+    responseSchema: ok({ asOf: epoch, accounts: z.array(cashAccountSchema) }),
   },
   'cashAccounts:create': {
     channel: 'cashAccounts:create',

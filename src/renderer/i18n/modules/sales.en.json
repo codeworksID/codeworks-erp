@@ -555,5 +555,13 @@
   "projects.form.pph42@world": "Tax withheld by client %",
   "projects.form.pph42Hint@world": "Enter 0 if the client pays the full amount.",
   "projects.wh.pph42@world": "Tax withheld",
-  "projects.wh.hint42@world": "When the client keeps back tax and pays the rest, record it here: the invoice is settled. Keep the client's tax certificate."
+  "projects.wh.hint42@world": "When the client keeps back tax and pays the rest, record it here: the invoice is settled. Keep the client's tax certificate.",
+  "sales.creditNote.taxFromInvoice": "(same as the invoice)",
+  "sales.progress.partly_delivered": "Partly delivered",
+  "sales.progress.delivered": "Delivered, not invoiced",
+  "sales.progress.partly_invoiced": "Partly invoiced",
+  "sales.progress.services_left": "Services not invoiced",
+  "sales.detail.invoiceDelivery": "Create invoice for {number}",
+  "sales.detail.deliveryInvoiced": "Invoice saved as draft",
+  "sales.detail.openDeliveries": "Open delivery notes"
 }

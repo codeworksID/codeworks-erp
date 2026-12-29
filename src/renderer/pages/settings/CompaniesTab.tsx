@@ -35,7 +35,7 @@ import {
 import { useOptionalToast } from '@renderer/components/ui/toast'
 import { useLocale, useT } from '@renderer/i18n/LocaleProvider'
 import { countryTimeZone } from '@renderer/lib/countryZones'
-import { companyErrorMessage, openCompany, useCompanies } from '@renderer/state/Companies'
+import { companyErrorMessage, openCompany, STAYED, useCompanies } from '@renderer/state/Companies'
 import type { CompanyItem } from '@shared/ipc-modules/companies'
 import { countries, currencies, findCountry } from '@shared/reference'
 import { ArrowRight, Building2, Plus, Save } from 'lucide-react'
@@ -90,7 +90,7 @@ export function CompaniesTab() {
   const onOpen = async (id: number) => {
     try {
       const refused = await openCompany(id)
-      if (refused !== null) fail(refused)
+      if (refused !== null && refused !== STAYED) fail(refused)
     } catch {
       fail('FAILED')
     }

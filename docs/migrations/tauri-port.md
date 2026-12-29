@@ -1,8 +1,12 @@
 # Rust / Tauri port: how to move a module to the Rust core
 
+> **Kept as history.** The move to Rust is finished, and the Electron app and its
+> TypeScript backend are gone. Read [`architecture.md`](../architecture.md) instead. The
+> text below still speaks of both backends.
+
 **Status:** the port is complete. `crates/erp-core/src/dispatch.rs` lists every
-registry channel in `PORTED`: that's 415 of the 415 channel calls. The registry
-has 415 channels (415 in total, 10 of them public). The Rust core owns every
+registry channel in `PORTED`: that's 418 of the 418 channel calls. The registry
+has 418 channels (418 in total, 11 of them public). The Rust core owns every
 module, so the Tauri app runs every screen on it. The parity suite proves each
 channel against the TypeScript backend, so run `npm run test:parity` and read
 the result. The differences that remain on purpose are listed under Known
@@ -372,7 +376,7 @@ before it reaches disk.
 
 ## Ported channels
 
-`crates/erp-core/src/dispatch.rs` lists 415 ported channels in `PORTED`, and
+`crates/erp-core/src/dispatch.rs` lists 418 ported channels in `PORTED`, and
 each one has a handler arm. Grouped by module:
 
 - **Accounting (14):** `accounting:closePeriod`, `accounting:createAccount`,
@@ -787,7 +791,7 @@ company 2, sequences 3, fx 4, masters 8, notifications 1, onboarding 1, search
 channels (region, tax codes, currencies and updates) were added later, taking
 the registry to 310. Twenty stock-tracking channels (lots, landed costs and
 reorder) then took it to 330. Sixteen manufacturing channels (bills of materials, work orders and the production plan) then took it to 346. Twelve e-invoicing and email channels then took it to 358.
-Twenty-six CRM, employee-link and attendance channels then took it to 384. Twenty-five leave, expense-claim and advance channels then took it to 409. Five company channels (list, switch, create, rename, remove a member) then took it to 414. The till's scanner status then took it to 415.
+Twenty-six CRM, employee-link and attendance channels then took it to 384. Twenty-five leave, expense-claim and advance channels then took it to 409. Five company channels (list, switch, create, rename, remove a member) then took it to 414. The till's scanner status then took it to 415. Three recovery-code channels then took it to 418.
 
 | Phase | Channels | Why this order |
 | --- | --- | --- |
@@ -820,7 +824,7 @@ npm run tauri dev
 the Tauri window. The shell talks to the Rust core through one Tauri command,
 so no part of the React code changes.
 
-Every screen works. The Rust core answers all 415 channel calls, so the
+Every screen works. The Rust core answers all 418 channel calls, so the
 dashboard, sales, purchasing, inventory, payroll, reports, projects and the
 cashier run on the port the same way they run in the Electron app.
 

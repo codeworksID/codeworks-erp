@@ -19,6 +19,7 @@ use crate::inventory::{self, InvError, StockMoveInput};
 use crate::jsfmt;
 use crate::masters;
 use crate::money;
+use crate::order_progress;
 use crate::purchasing::{self, sqlite_message, CreateVendorBillInput, CreateVendorBillLineInput};
 use crate::sequences;
 use crate::stock_lots::{self, Direction, LotAllocation};
@@ -411,6 +412,60 @@ fn check_receipt_qty(
     Ok(())
 }
 
+// ── Order prices ────────────────────────────────────────────────────────
+
+/// Currency of a receipt's order and whether its prices include tax.
+fn order_terms(conn: &Connection, purchase_order_id: &str) -> Result<(String, bool), Failure> {
+    conn.query_row(
+        "SELECT currency_code, prices_include_tax FROM purchase_orders WHERE id = ?",
+        params![purchase_order_id],
+        |row| Ok((row.get(0)?, row.get::<_, i64>(1)? == 1)),
+    )
+    .optional()
+    .map_err(sqlite)?
+    .ok_or_else(|| Failure::Plain(format!("purchase_order_not_found: {purchase_order_id}")))
+}
+
+/// The received quantities at the order's prices: the lines of the bill.
+/// Receiving values the goods from the same lines, so stock, 2150 and the
+/// bill cannot drift apart.
+fn priced_lines(
+    conn: &Connection,
+    lines: &[ReceiptLine],
+) -> Result<Vec<CreateVendorBillLineInput>, Failure> {
+    lines
+        .iter()
+        .map(|line| {
+            let order_line_id = line.order_line_id.clone().unwrap_or_default();
+            let price: Option<(String, String, Option<String>)> = conn
+                .query_row(
+                    "SELECT unit_price, tax_rate, tax_code_id FROM purchase_order_lines WHERE id = ?",
+                    params![order_line_id],
+                    |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+                )
+                .optional()
+                .map_err(sqlite)?;
+            let Some((unit_price, tax_rate, tax_code_id)) = price else {
+                return Err(Failure::Plain(format!(
+                    "order_line_not_found: {order_line_id}"
+                )));
+            };
+            Ok(CreateVendorBillLineInput {
+                item_id: line.item_id.clone(),
+                qty: line.qty.clone(),
+                unit_cost: unit_price,
+                tax_code_id: commerce::carried_tax_code(
+                    conn,
+                    tax_code_id.as_deref(),
+                    &tax_rate,
+                    "purchase",
+                ),
+                tax_rate: Some(tax_rate),
+            })
+        })
+        .collect()
+}
+
 // ── Warehouse resolution ────────────────────────────────────────────────
 
 fn default_warehouse(conn: &Connection, now: i64) -> Result<String, Failure> {
@@ -660,20 +715,7 @@ fn receive_receipt(
     }
     let ts = before.issued_at_utc;
     let lines = read_lines(conn, id)?;
-    let currency: Option<String> = conn
-        .query_row(
-            "SELECT currency_code FROM purchase_orders WHERE id = ?",
-            params![before.purchase_order_id],
-            |row| row.get(0),
-        )
-        .optional()
-        .map_err(sqlite)?;
-    let Some(currency) = currency else {
-        return Err(Failure::Plain(format!(
-            "purchase_order_not_found: {}",
-            before.purchase_order_id
-        )));
-    };
+    let (currency, prices_include_tax) = order_terms(conn, &before.purchase_order_id)?;
     let rate = accounting::locked_rate(conn, &currency, None, ts)?;
     let rate = decimal(&rate)?;
     let mut lot_allocations: Vec<Option<LotAllocation>> = Vec::with_capacity(lines.len());
@@ -717,24 +759,14 @@ fn receive_receipt(
         .map_err(sqlite)?;
     checked?;
 
+    let priced = priced_lines(&transaction, &lines)?;
+    let totals = purchasing::bill_totals(&transaction, &currency, &priced, prices_include_tax)
+        .map_err(Failure::Plain)?;
     let mut value = zero();
-    for (index, line) in lines.iter().enumerate() {
-        let order_line_id = line.order_line_id.clone().unwrap_or_default();
-        let unit_price: Option<String> = transaction
-            .query_row(
-                "SELECT unit_price FROM purchase_order_lines WHERE id = ?",
-                params![order_line_id],
-                |row| row.get(0),
-            )
-            .optional()
-            .map_err(sqlite)?;
-        let Some(unit_price) = unit_price else {
-            return Err(Failure::Plain(format!(
-                "order_line_not_found: {order_line_id}"
-            )));
-        };
+    for (index, (line, computed)) in lines.iter().zip(&totals.lines).enumerate() {
+        let unit_price = commerce::net_unit_price(computed, prices_include_tax);
         let unit_cost = jsfmt::to_fixed(
-            &money::to_base(&decimal(&unit_price)?, &rate).map_err(core_failure)?,
+            &money::to_base(&unit_price, &rate).map_err(core_failure)?,
             4,
         );
         let movement = inventory::receive_stock_in_tx(
@@ -772,7 +804,8 @@ fn receive_receipt(
     let amount = money::money(&value);
     let zero_text = money::money(&zero());
     let memo = format!(
-        "Penerimaan barang {}",
+        "{} {}",
+        accounting::memo_text(&transaction, "Penerimaan barang", "Goods receipt"),
         before.document_number.as_deref().unwrap_or(id)
     );
     accounting::insert_journal_entry_in_tx(
@@ -900,7 +933,12 @@ fn void_receipt(
             .map_err(|error| Failure::Inventory(InvError::from_stock_lot(error)))?;
     }
     let memo = format!(
-        "Batal penerimaan barang {}",
+        "{} {}",
+        accounting::memo_text(
+            &transaction,
+            "Batal penerimaan barang",
+            "Void goods receipt"
+        ),
         before.document_number.as_deref().unwrap_or(id)
     );
     commerce::reverse_system_entries_in_tx(
@@ -955,61 +993,45 @@ fn bill_receipt(
         )));
     }
     let lines = read_lines(conn, &id)?;
-    let currency: Option<String> = conn
-        .query_row(
-            "SELECT currency_code FROM purchase_orders WHERE id = ?",
-            params![before.purchase_order_id],
-            |row| row.get(0),
-        )
-        .optional()
-        .map_err(sqlite)?;
-    let Some(currency) = currency else {
-        return Err(Failure::Plain(format!(
-            "purchase_order_not_found: {}",
-            before.purchase_order_id
-        )));
-    };
-    let mut bill_lines = Vec::new();
-    for line in &lines {
-        let order_line_id = line.order_line_id.clone().unwrap_or_default();
-        let price: Option<(String, String)> = conn
-            .query_row(
-                "SELECT unit_price, tax_rate FROM purchase_order_lines WHERE id = ?",
-                params![order_line_id],
-                |row| Ok((row.get(0)?, row.get(1)?)),
-            )
-            .optional()
-            .map_err(sqlite)?;
-        let Some((unit_price, tax_rate)) = price else {
-            return Err(Failure::Plain(format!(
-                "order_line_not_found: {order_line_id}"
-            )));
-        };
+    let (currency, prices_include_tax) = order_terms(conn, &before.purchase_order_id)?;
+    let mut bill_lines = priced_lines(conn, &lines)?;
+    // Services never get a receipt: the first bill of the order takes them.
+    // They come last and can be taken out of the draft for a later bill.
+    let services =
+        order_progress::open_services(conn, &order_progress::PURCHASE, &before.purchase_order_id)
+            .map_err(core_failure)?;
+    for service in services {
         bill_lines.push(CreateVendorBillLineInput {
-            item_id: line.item_id.clone(),
-            qty: line.qty.clone(),
-            unit_cost: unit_price,
-            tax_rate: Some(tax_rate),
-            tax_code_id: None,
+            item_id: service.item_id,
+            qty: service.qty,
+            unit_cost: service.unit_price,
+            tax_code_id: commerce::carried_tax_code(
+                conn,
+                service.tax_code_id.as_deref(),
+                &service.tax_rate,
+                "purchase",
+            ),
+            tax_rate: Some(service.tax_rate),
         });
     }
     let transaction = conn.unchecked_transaction().map_err(sqlite)?;
-    let created = purchasing::create_vendor_bill_in_tx(
+    let created = purchasing::create_receipt_bill_in_tx(
         &transaction,
         now,
         ctx_actor,
         &CreateVendorBillInput {
             supplier_id: before.supplier_id.clone(),
             currency_code: currency,
-            purchase_order_id: None,
+            purchase_order_id: Some(before.purchase_order_id.clone()),
             fx_rate_locked: None,
             fx_rate_locked_at: None,
             lines: bill_lines,
             issued_at_utc: opt_int(payload, "issuedAtUtc"),
             due_at_utc: None,
             created_by_user_id: ctx_actor.map(str::to_string),
-            prices_include_tax: false,
+            prices_include_tax,
         },
+        &id,
     )
     .map_err(Failure::Plain)?;
     let bill_id = created
@@ -1019,17 +1041,12 @@ fn bill_receipt(
         .to_string();
     transaction
         .execute(
-            "UPDATE vendor_bills SET goods_receipt_id = ? WHERE id = ?",
-            params![id, bill_id],
-        )
-        .map_err(sqlite)?;
-    transaction
-        .execute(
             "UPDATE goods_receipts SET status = 'billed', bill_id = ?, updated_at = ? \
              WHERE id = ? AND status = 'received'",
             params![bill_id, now, id],
         )
         .map_err(sqlite)?;
+    purchasing::sync_order(&transaction, &before.purchase_order_id, now).map_err(Failure::Plain)?;
     transaction.commit().map_err(sqlite)?;
     Ok(bill_id)
 }

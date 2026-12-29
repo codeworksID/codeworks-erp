@@ -5,12 +5,12 @@ import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import type { ReactNode } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import type { ErpApi } from '../src/preload'
 import { CompanySwitcher } from '../src/renderer/components/CompanySwitcher'
 import { ToastRoot } from '../src/renderer/components/ui/toast'
 import { LocaleProvider } from '../src/renderer/i18n/LocaleProvider'
 import { CompaniesTab } from '../src/renderer/pages/settings/CompaniesTab'
 import { CompaniesProvider } from '../src/renderer/state/Companies'
+import type { ErpApi } from '../src/shared/erp-api'
 import type { CompanyItem } from '../src/shared/ipc-modules/companies'
 
 const ALPHA: CompanyItem = {
@@ -93,6 +93,16 @@ describe('CompanySwitcher', () => {
     expect(await screen.findByText(/no longer have access to this company/i)).toBeInTheDocument()
     expect(screen.queryByText(/company_not_found/)).toBeNull()
     expect(reload).not.toHaveBeenCalled()
+  })
+
+  it('reloads when the call throws: the session may have moved all the same', async () => {
+    // No answer for companies:switch, so the call rejects.
+    mockApi({ 'companies:list': list(ALPHA, BETA) })
+    const reload = vi.fn()
+    mount(<CompanySwitcher reload={reload} />)
+    await userEvent.click(await screen.findByTestId('company-switcher'))
+    await userEvent.click(screen.getByTestId('company-switcher-item-2'))
+    await waitFor(() => expect(reload).toHaveBeenCalledTimes(1))
   })
 
   it('disables a company whose file is missing', async () => {

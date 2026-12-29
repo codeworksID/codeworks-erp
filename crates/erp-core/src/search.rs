@@ -56,7 +56,7 @@ const SOURCES: [Source; 10] = [
         sql: "SELECT d.id, coalesce(d.document_number, d.id) AS title, p.name AS a, NULL AS b, d.status AS s
           FROM sales_invoices d LEFT JOIN customers p ON p.id = d.customer_id
           WHERE d.deleted_at IS NULL AND (d.document_number LIKE ? ESCAPE '\\' OR p.name LIKE ? ESCAPE '\\' OR p.code LIKE ? ESCAPE '\\')
-          ORDER BY d.created_at DESC LIMIT ?",
+          ORDER BY d.created_at DESC, d.rowid ASC LIMIT ?",
         binds: 3,
     },
     Source {

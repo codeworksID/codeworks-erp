@@ -220,7 +220,10 @@ export function BankPage() {
 
       {summary && account && (
         <div className="grid gap-3 sm:grid-cols-4" data-testid="bank-summary">
-          <SummaryTile label={t('bank.sum.book')} value={f.amount(summary.bookBalance)} />
+          <SummaryTile
+            label={`${t('bank.sum.book')} · ${t('reportsHub.asOfLabel', { date: f.date(summary.asOf) })}`}
+            value={f.amount(summary.bookBalance)}
+          />
           <SummaryTile
             label={t('bank.sum.unmatchedBook', { count: summary.unmatchedBook.count })}
             value={f.amount(summary.unmatchedBook.total)}

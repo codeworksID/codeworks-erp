@@ -41,6 +41,8 @@
   "help.checklist.invoice.desc": "Bill a customer; stock and the books update automatically.",
   "help.checklist.backup.title": "Make your first backup",
   "help.checklist.backup.desc": "Your data lives on this computer, so keep a copy somewhere safe.",
+  "help.checklist.backupDone.title": "First backup made",
+  "help.checklist.backupDone.desc": "The app makes one every night by itself. Keep a copy somewhere else too.",
   "help.shell.welcome.title": "Welcome aboard",
   "help.shell.welcome.body": "Here's a quick look around. Use the arrow keys or the buttons below, and press Esc to leave at any time.",
   "help.shell.nav.title": "The main menu",

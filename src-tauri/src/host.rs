@@ -1,6 +1,6 @@
 //! Tauri implementation of the shell services declared in `erp_core::host`:
 //! native file dialogs, shell restart, Windows-protected storage and, on
-//! Windows, PDF rendering through WebView2's `PrintToPdf`.
+//! Windows, PDF rendering through WebView2.
 
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -163,7 +163,36 @@ fn secure_storage_unavailable() -> CoreError {
     CoreError::Invalid("Secure storage is not available on this PC".to_string())
 }
 
+/// Documents are text, styles and embedded pictures. Whatever a customer name
+/// or a note may contain, a page being printed loads nothing from a network or
+/// from this PC.
+fn isolated(html: &str) -> String {
+    const POLICY: &str = "<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; img-src data:; style-src 'unsafe-inline'; font-src data:\">";
+    let lower = html.to_ascii_lowercase();
+    let after = |tag: &str| -> Option<usize> {
+        let start = lower.find(tag)?;
+        Some(start + lower[start..].find('>')? + 1)
+    };
+    // As early as the document allows: a policy only covers what follows it.
+    let at = after("<head")
+        .filter(|at| !lower[..*at].contains("<body"))
+        .or_else(|| after("<html"))
+        .or_else(|| after("<!doctype"))
+        .unwrap_or(0);
+    format!("{}{POLICY}{}", &html[..at], &html[at..])
+}
+
 impl TauriHost {
+    /// A file dialog that belongs to the app window: it stays in front, and
+    /// the window behind it waits.
+    fn file_dialog(&self) -> tauri_plugin_dialog::FileDialogBuilder<tauri::Wry> {
+        let dialog = self.app.dialog().file();
+        match self.app.get_webview_window("main") {
+            Some(window) => dialog.set_parent(&window),
+            None => dialog,
+        }
+    }
+
     /// `print_html` for the `system` method (D12): render the document to a
     /// PDF, drop it in the print-jobs folder and open it with the system
     /// viewer, answering `openedExternally`. When rendering or opening fails,
@@ -176,6 +205,7 @@ impl TauriHost {
             let path = std::env::temp_dir()
                 .join(SYSTEM_PRINT_DIR)
                 .join(print_file_name(title, millis));
+            prune_print_jobs(&std::env::temp_dir().join(SYSTEM_PRINT_DIR));
             let write = std::fs::create_dir_all(path.parent().unwrap_or_else(|| Path::new("")))
                 .and_then(|()| std::fs::write(&path, bytes));
             if write.is_ok() {
@@ -198,7 +228,7 @@ impl TauriHost {
             .map_or(0, |elapsed| elapsed.as_millis());
         let path =
             std::env::temp_dir().join(format!("erp-print-{}-{millis}.html", std::process::id()));
-        if let Err(error) = std::fs::write(&path, html) {
+        if let Err(error) = std::fs::write(&path, isolated(html)) {
             return PrintOutcome {
                 success: false,
                 failure_reason: error.to_string(),
@@ -218,6 +248,20 @@ impl TauriHost {
                 failure_reason: error,
                 external: false,
             }
+        }
+    }
+}
+
+/// The viewer may still hold a recent file, so jobs stay for a day.
+fn prune_print_jobs(dir: &Path) {
+    const MAX_AGE: Duration = Duration::from_secs(24 * 60 * 60);
+    for entry in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+        let old = entry
+            .metadata()
+            .and_then(|meta| meta.modified())
+            .is_ok_and(|time| time.elapsed().is_ok_and(|age| age > MAX_AGE));
+        if old {
+            let _ = std::fs::remove_file(entry.path());
         }
     }
 }
@@ -252,17 +296,13 @@ fn print_file_name(title: Option<&str>, now_millis: u128) -> String {
 
 impl Host for TauriHost {
     fn pick_folder(&mut self) -> Option<PathBuf> {
-        self.app
-            .dialog()
-            .file()
+        self.file_dialog()
             .blocking_pick_folder()
             .and_then(|path| path.into_path().ok())
     }
 
     fn pick_backup_file(&mut self) -> Option<PathBuf> {
-        self.app
-            .dialog()
-            .file()
+        self.file_dialog()
             .add_filter("CodeWorks ERP backup", &["erpbak"])
             .blocking_pick_file()
             .and_then(|path| path.into_path().ok())
@@ -305,7 +345,7 @@ impl Host for TauriHost {
     }
 
     fn pick_open_file(&mut self, filters: &[FileFilter]) -> Option<PathBuf> {
-        let mut dialog = self.app.dialog().file();
+        let mut dialog = self.file_dialog();
         for filter in filters {
             let extensions: Vec<&str> = filter.extensions.iter().map(String::as_str).collect();
             dialog = dialog.add_filter(&filter.name, &extensions);
@@ -316,7 +356,7 @@ impl Host for TauriHost {
     }
 
     fn pick_save_path(&mut self, default_path: &str, filters: &[FileFilter]) -> Option<PathBuf> {
-        let mut dialog = self.app.dialog().file();
+        let mut dialog = self.file_dialog();
         for filter in filters {
             let extensions: Vec<&str> = filter.extensions.iter().map(String::as_str).collect();
             dialog = dialog.add_filter(&filter.name, &extensions);
@@ -351,7 +391,7 @@ impl Host for TauriHost {
     fn render_pdf(&mut self, html: &str) -> Result<Vec<u8>, PdfFailure> {
         #[cfg(windows)]
         {
-            webview2::render_pdf(&self.app, html)
+            webview2::render_pdf(&self.app, &isolated(html))
         }
         #[cfg(not(windows))]
         {
@@ -364,8 +404,8 @@ impl Host for TauriHost {
 
     fn print_html(&mut self, html: &str, title: Option<&str>, method: PrintMethod) -> PrintOutcome {
         match method {
-            PrintMethod::System => self.print_html_system(html, title),
-            PrintMethod::Dialog => self.print_html_browser(html),
+            // One way to print here: the PDF opens in the system's own viewer.
+            PrintMethod::System | PrintMethod::Dialog => self.print_html_system(html, title),
         }
     }
 
@@ -407,7 +447,11 @@ impl Host for TauriHost {
         let Some((update, bytes)) = self.updater.take_ready() else {
             return Err("not ready".to_string());
         };
-        update.install(bytes).map_err(|error| error.to_string())?;
+        if let Err(error) = update.install(&bytes) {
+            // Keep the download, so the button can be pressed again.
+            self.updater.set_ready(update, bytes);
+            return Err(error.to_string());
+        }
         let app = self.app.clone();
         std::thread::spawn(move || {
             std::thread::sleep(Duration::from_millis(250));
@@ -417,23 +461,22 @@ impl Host for TauriHost {
     }
 }
 
-/// WebView2 `PrintToPdf` rendering, Windows only (D12).
+/// PDF rendering in a hidden WebView2 window, Windows only.
 #[cfg(windows)]
 mod webview2 {
     use super::PDF_TIMEOUT;
+    use base64ct::{Base64, Encoding};
     use erp_core::host::PdfFailure;
     use std::io::Write;
     use std::path::{Path, PathBuf};
+    use std::sync::atomic::{AtomicU64, Ordering};
     use std::sync::mpsc;
     use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
-    use tauri::{AppHandle, WebviewUrl, WebviewWindowBuilder};
-    use webview2_com::Microsoft::Web::WebView2::Win32::{
-        ICoreWebView2Environment6, ICoreWebView2_7, COREWEBVIEW2_PRINT_ORIENTATION_PORTRAIT,
-    };
-    use webview2_com::PrintToPdfCompletedHandler;
-    use windows::core::{Interface, HSTRING};
+    use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindowBuilder};
+    use webview2_com::CallDevToolsProtocolMethodCompletedHandler;
+    use windows::core::HSTRING;
 
-    /// A4 portrait in inches, with background graphics on (D12).
+    /// A4 portrait in inches.
     const A4_WIDTH_INCHES: f64 = 8.27;
     const A4_HEIGHT_INCHES: f64 = 11.69;
 
@@ -457,7 +500,6 @@ mod webview2 {
         started: Instant,
     ) -> Result<Vec<u8>, PdfFailure> {
         let html_path = dir.join("document.html");
-        let pdf_path = dir.join("document.pdf");
         write_document(&html_path, html)?;
         let url = tauri::Url::from_file_path(&html_path)
             .map_err(|_| PdfFailure::Load("could not address the print document".to_string()))?;
@@ -468,10 +510,19 @@ mod webview2 {
         // ready; the builder hook signals it through the load channel.
         let (loaded_tx, loaded_rx) = mpsc::channel::<Result<(), String>>();
         let load_signal = std::sync::Mutex::new(Some(loaded_tx));
-        let window = WebviewWindowBuilder::new(app, "erp-pdf-render", WebviewUrl::External(url))
+        let profile = app.state::<crate::window::Profile>();
+        let document = url.clone();
+        // Closing a window frees its name a moment later, so each job has its own.
+        static JOB: AtomicU64 = AtomicU64::new(0);
+        let label = format!("erp-pdf-render-{}", JOB.fetch_add(1, Ordering::Relaxed));
+        let mut builder = WebviewWindowBuilder::new(app, &label, WebviewUrl::External(url))
             .title("ERP PDF export")
             .visible(false)
             .skip_taskbar(true)
+            // A document is text and pictures: no scripts, no other pages.
+            .disable_javascript()
+            .on_navigation(move |target| *target == document)
+            .additional_browser_args(&profile.browser_args)
             .on_page_load(move |_window, payload| {
                 if payload.event() == tauri::webview::PageLoadEvent::Finished {
                     if let Ok(mut guard) = load_signal.lock() {
@@ -480,18 +531,17 @@ mod webview2 {
                         }
                     }
                 }
-            })
+            });
+        if let Some(folder) = &profile.folder {
+            builder = builder.data_directory(folder.clone());
+        }
+        let window = builder
             .build()
             .map_err(|error| PdfFailure::Load(error.to_string()))?;
 
-        let outcome = print_loaded_document(&window, &pdf_path, started, &loaded_rx);
+        let outcome = print_loaded_document(&window, started, &loaded_rx);
         let _ = window.destroy();
-        match outcome {
-            Ok(()) => {
-                std::fs::read(&pdf_path).map_err(|error| PdfFailure::Printer(error.to_string()))
-            }
-            Err(failure) => Err(failure),
-        }
+        outcome
     }
 
     /// Print the loaded document. The page-load signal and the `PrintToPdf`
@@ -499,22 +549,20 @@ mod webview2 {
     /// the timeout window, and a late or missing signal becomes `Timeout`.
     fn print_loaded_document(
         window: &tauri::WebviewWindow,
-        pdf_path: &Path,
         started: Instant,
         loaded_rx: &mpsc::Receiver<Result<(), String>>,
-    ) -> Result<(), PdfFailure> {
+    ) -> Result<Vec<u8>, PdfFailure> {
         wait_for(loaded_rx, started)?;
 
         // `with_webview` runs on the webview's UI thread, where WebView2
-        // wants PrintToPdf called; the completed handler reports back on the
+        // wants to be called; the completed handler reports back on the
         // print channel.
-        let (printed_tx, printed_rx) = mpsc::channel::<Result<(), String>>();
-        let pdf_path = pdf_path.to_path_buf();
+        let (printed_tx, printed_rx) = mpsc::channel::<Result<Vec<u8>, String>>();
         window
             .with_webview(move |webview| {
-                // The handler reports once the file is written; an error here
+                // The handler reports once the PDF is ready; an error here
                 // means printing never started.
-                if let Err(message) = print_in_webview(&webview, &pdf_path, printed_tx.clone()) {
+                if let Err(message) = print_in_webview(&webview, printed_tx.clone()) {
                     let _ = printed_tx.send(Err(message));
                 }
             })
@@ -522,58 +570,69 @@ mod webview2 {
         wait_for(&printed_rx, started)
     }
 
-    /// The WebView2 print call itself: A4 portrait, background graphics on,
-    /// written to `pdf_path`. It only starts the job: `printed` gets the
-    /// outcome when WebView2 has finished writing the file.
+    /// The browser's own print-to-PDF. `preferCSSPageSize` makes the paper size
+    /// and orientation chosen in the document designer count (WebView2's
+    /// `PrintToPdf` ignores them); a document that names none is A4.
     fn print_in_webview(
         webview: &tauri::webview::PlatformWebview,
-        pdf_path: &Path,
-        printed: mpsc::Sender<Result<(), String>>,
+        printed: mpsc::Sender<Result<Vec<u8>, String>>,
     ) -> Result<(), String> {
-        let controller = webview.controller();
-        let core = unsafe { controller.CoreWebView2() }.map_err(|error| error.to_string())?;
-        let core7: ICoreWebView2_7 = core.cast().map_err(|error| error.to_string())?;
-        let environment: ICoreWebView2Environment6 = webview
-            .environment()
-            .cast()
-            .map_err(|error| error.to_string())?;
-        let settings =
-            unsafe { environment.CreatePrintSettings() }.map_err(|error| error.to_string())?;
-        unsafe {
-            settings
-                .SetPageWidth(A4_WIDTH_INCHES)
-                .and_then(|()| settings.SetPageHeight(A4_HEIGHT_INCHES))
-                .and_then(|()| settings.SetOrientation(COREWEBVIEW2_PRINT_ORIENTATION_PORTRAIT))
-                .and_then(|()| settings.SetShouldPrintBackgrounds(true))
-        }
-        .map_err(|error| error.to_string())?;
-
-        let result_path = HSTRING::from(pdf_path.as_os_str());
-        let handler = PrintToPdfCompletedHandler::create(Box::new(
-            move |error: windows::core::Result<()>, succeeded: bool| -> windows::core::Result<()> {
-                let outcome = match error {
-                    Err(error) => Err(error.to_string()),
-                    Ok(()) if !succeeded => Err("WebView2 could not write the PDF".to_string()),
-                    Ok(()) => Ok(()),
-                };
+        let options = serde_json::json!({
+            "printBackground": true,
+            "preferCSSPageSize": true,
+            "paperWidth": A4_WIDTH_INCHES,
+            "paperHeight": A4_HEIGHT_INCHES,
+        });
+        let handler = CallDevToolsProtocolMethodCompletedHandler::create(Box::new(
+            move |error: windows::core::Result<()>, answer: String| -> windows::core::Result<()> {
+                let outcome = error
+                    .map_err(|error| error.to_string())
+                    .and_then(|()| pdf_bytes(&answer));
                 let _ = printed.send(outcome);
                 Ok(())
             },
         ));
-        unsafe { core7.PrintToPdf(&result_path, &settings, &handler) }
-            .map_err(|error| error.to_string())
+        unsafe {
+            webview
+                .controller()
+                .CoreWebView2()
+                .and_then(|core| {
+                    core.CallDevToolsProtocolMethod(
+                        &HSTRING::from("Page.printToPDF"),
+                        &HSTRING::from(options.to_string()),
+                        &handler,
+                    )
+                })
+                .map_err(|error| error.to_string())
+        }
+    }
+
+    /// The PDF in the answer: `{ "data": "<base64>" }`.
+    fn pdf_bytes(answer: &str) -> Result<Vec<u8>, String> {
+        let answer: serde_json::Value =
+            serde_json::from_str(answer).map_err(|error| error.to_string())?;
+        let data = answer
+            .get("data")
+            .and_then(serde_json::Value::as_str)
+            .ok_or("the browser returned no PDF")?;
+        let bytes = Base64::decode_vec(data).map_err(|error| error.to_string())?;
+        if bytes.starts_with(b"%PDF-") {
+            Ok(bytes)
+        } else {
+            Err("the browser returned something else than a PDF".to_string())
+        }
     }
 
     /// Wait for one channel message inside the remaining budget.
-    fn wait_for(
-        receiver: &mpsc::Receiver<Result<(), String>>,
+    fn wait_for<T>(
+        receiver: &mpsc::Receiver<Result<T, String>>,
         started: Instant,
-    ) -> Result<(), PdfFailure> {
+    ) -> Result<T, PdfFailure> {
         let remaining = PDF_TIMEOUT
             .checked_sub(started.elapsed())
             .unwrap_or(Duration::from_secs(0));
         match receiver.recv_timeout(remaining) {
-            Ok(Ok(())) => Ok(()),
+            Ok(Ok(value)) => Ok(value),
             Ok(Err(message)) => Err(PdfFailure::Printer(message)),
             Err(_) => Err(PdfFailure::Timeout),
         }
@@ -593,5 +652,56 @@ mod webview2 {
             .duration_since(UNIX_EPOCH)
             .map_or(0, |elapsed| elapsed.as_nanos());
         std::env::temp_dir().join(format!("erp-pdf-{}-{nanos}", std::process::id()))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn print_file_names_are_safe_and_never_empty() {
+        for (title, expected) in [
+            (Some("INV-017/2026"), "INV-017-2026-5.pdf"),
+            (Some("../..\\x"), "x-5.pdf"),
+            (Some("領収書"), "document-5.pdf"),
+            (None, "document-5.pdf"),
+        ] {
+            assert_eq!(print_file_name(title, 5), expected);
+        }
+        let long = "a".repeat(300);
+        assert_eq!(print_file_name(Some(&long), 5).len(), 80 + "-5.pdf".len());
+    }
+
+    #[test]
+    fn a_printed_page_gets_its_policy_before_anything_can_load() {
+        for (html, before) in [
+            (
+                "<!DOCTYPE html><html><head lang='x'><style></style></head>",
+                "<!DOCTYPE html><html><head lang='x'>",
+            ),
+            (
+                "<!doctype html><style>a{}</style><h1>x</h1>",
+                "<!doctype html>",
+            ),
+            ("<h1>x</h1>", ""),
+            ("<html><body><head></body></html>", "<html>"),
+            ("İ<html><p>é</p>", "İ<html>"),
+        ] {
+            let page = isolated(html);
+            assert!(
+                page.starts_with(&format!("{before}<meta http-equiv")),
+                "{page}"
+            );
+        }
+    }
+
+    #[test]
+    fn an_unconfigured_build_never_updates() {
+        let state = UpdaterState::new(false);
+        assert_eq!(state.status(), ("disabled".to_string(), None));
+        assert!(state.take_ready().is_none());
+        assert_eq!(state.status().0, "disabled");
+        assert_eq!(UpdaterState::new(true).status().0, "idle");
     }
 }

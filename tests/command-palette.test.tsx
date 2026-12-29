@@ -7,10 +7,10 @@
 import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import type { ErpApi } from '../src/preload'
 import { CommandPalette, matchesQuery } from '../src/renderer/components/CommandPalette'
 import { LocaleProvider } from '../src/renderer/i18n/LocaleProvider'
 import { RouteProvider, useRoute } from '../src/renderer/router'
+import type { ErpApi } from '../src/shared/erp-api'
 
 function Probe() {
   const { route, params } = useRoute()
@@ -82,11 +82,11 @@ afterEach(() => {
 })
 
 describe('CommandPalette — actions & visibility', () => {
-  it('admins see Pengguna, Profil Perusahaan and Item Terhapus', async () => {
+  it('admins see Pengguna, Profil Perusahaan and Sampah', async () => {
     mount({ isAdmin: true })
     expect(await screen.findByTestId('command-item-nav-users')).toHaveTextContent('Pengguna')
     expect(screen.getByTestId('command-item-nav-companyProfile')).toBeInTheDocument()
-    expect(screen.getByTestId('command-item-nav-trash')).toHaveTextContent('Item Terhapus')
+    expect(screen.getByTestId('command-item-nav-trash')).toHaveTextContent('Sampah')
     expect(screen.getByTestId('command-item-nav-auditLog')).toBeInTheDocument()
   })
 

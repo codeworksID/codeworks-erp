@@ -28,6 +28,9 @@ use crate::session::hash_token;
 
 /// Session lifetime in seconds (12 hours).
 pub const SESSION_TTL_SECONDS: i64 = 43_200;
+/// Accounts made before each install had a pepper of its own were hashed with
+/// this public text. They still sign in, once: the hash is then replaced.
+const FIRST_PEPPER: &str = "dev-pepper-do-not-ship";
 /// Consecutive failures that open the throttle.
 const MAX_FAILURES: i64 = 5;
 /// Failures are counted over this window.
@@ -53,6 +56,9 @@ pub fn handle(
         "auth:needsSetup" => needs_setup(core),
         "auth:createInitialAdmin" => create_initial_admin(core, sender, payload, ctx_actor),
         "auth:getMode" => get_mode(core),
+        "auth:getRecoveryStatus" => recovery_status(core, ctx_actor),
+        "auth:createRecoveryCode" => create_recovery_code(core, payload, ctx_actor),
+        "auth:resetWithRecoveryCode" => reset_with_recovery_code(core, payload, ctx_actor),
         "auth:autoLogin" => auto_login(core, sender, ctx_actor),
         _ => Ok(guard::internal_error("unknown auth channel")),
     };
@@ -391,11 +397,13 @@ fn login(
     }
 
     let Some(row) = find_login_user(&core.conn, &username)? else {
-        // Spend exactly one argon2 evaluation, the same work a wrong password
-        // costs for an existing account, so a missing account is not
-        // distinguishable from a wrong password by timing. Hashing once equals
-        // one verification; the result is discarded.
-        let _ = hash_password(&core.config.pepper, &core.config.argon, &password)?;
+        // Spend the same argon2 work a wrong password costs for an existing
+        // account, so a missing account is not distinguishable from a wrong
+        // password by timing. Hashing once equals one verification; the
+        // results are discarded.
+        for pepper in [core.config.pepper.as_str(), FIRST_PEPPER] {
+            let _ = hash_password(pepper, &core.config.argon, &password)?;
+        }
         record_attempt(&core.conn, now, &username, false)?;
         safe_audit(
             &core.conn,
@@ -413,12 +421,10 @@ fn login(
         return Ok(json!({ "ok": false, "reason": "invalid_credentials" }));
     };
 
-    let verified = verify_password(
-        &core.config.pepper,
-        &core.config.argon,
-        &row.password_hash,
-        &password,
-    );
+    let matches =
+        |pepper: &str| verify_password(pepper, &core.config.argon, &row.password_hash, &password);
+    let current = matches(&core.config.pepper);
+    let verified = current || matches(FIRST_PEPPER);
     record_attempt(&core.conn, now, &username, verified)?;
 
     if !verified {
@@ -442,8 +448,9 @@ fn login(
         return Ok(json!({ "ok": false, "reason": "invalid_credentials" }));
     }
 
-    // Transparent upgrade when the stored hash uses weaker parameters.
-    if needs_rehash(&row.password_hash, &core.config.argon) {
+    // Transparent upgrade when the stored hash uses the first pepper or weaker
+    // parameters.
+    if !current || needs_rehash(&row.password_hash, &core.config.argon) {
         if let Ok(upgraded) = hash_password(&core.config.pepper, &core.config.argon, &password) {
             let _ = core.conn.execute(
                 "UPDATE users SET password_hash = ? WHERE id = ?",
@@ -596,6 +603,207 @@ fn needs_setup(core: &Core) -> Result<Value, CoreError> {
         .conn
         .query_row("SELECT COUNT(*) FROM users", [], |row| row.get(0))?;
     Ok(json!({ "ok": true, "needsSetup": total == 0 }))
+}
+
+/// Crockford base32: no I, L, O or U, so a handwritten code reads back.
+const CODE_ALPHABET: &[u8; 32] = b"0123456789ABCDEFGHJKMNPQRSTVWXYZ";
+
+/// 20 random characters (100 bits) in groups of four.
+fn generate_recovery_code() -> String {
+    let mut bytes = [0u8; 20];
+    OsRng.fill_bytes(&mut bytes);
+    let mut code = String::with_capacity(24);
+    for (index, byte) in bytes.iter().enumerate() {
+        if index > 0 && index % 4 == 0 {
+            code.push('-');
+        }
+        code.push(char::from(CODE_ALPHABET[usize::from(byte & 31)]));
+    }
+    code
+}
+
+/// Hash of a code as typed: any case, any separators, O for 0, I or L for 1.
+fn hash_recovery_code(typed: &str) -> String {
+    let code: String = typed
+        .chars()
+        .filter(char::is_ascii_alphanumeric)
+        .map(|c| match c.to_ascii_uppercase() {
+            'O' => '0',
+            'I' | 'L' => '1',
+            other => other,
+        })
+        .collect();
+    hash_token(&code)
+}
+
+/// The answer while recovery attempts for `ledger` must wait, if they must.
+fn recovery_wait(conn: &Connection, ledger: &str, now: i64) -> Result<Option<Value>, CoreError> {
+    let decision = decide_throttle(&recent_attempts(conn, ledger, now)?, now);
+    Ok(decision.throttled.then(|| {
+        json!({
+            "ok": false,
+            "reason": "throttled",
+            "retryAfterSeconds": decision.retry_after_seconds,
+        })
+    }))
+}
+
+fn recovery_status(core: &Core, ctx_actor: Option<&str>) -> Result<Value, CoreError> {
+    let created_at: Option<i64> = core
+        .conn
+        .query_row(
+            "SELECT created_at FROM recovery_codes WHERE user_id = ?",
+            params![ctx_actor.unwrap_or("")],
+            |row| row.get(0),
+        )
+        .optional()?;
+    Ok(json!({ "ok": true, "createdAt": created_at }))
+}
+
+/// Give the signed-in person a new code; the previous one stops working.
+/// Mirrors `src/main/auth/recovery.ts`, which explains the rules.
+fn create_recovery_code(
+    core: &mut Core,
+    payload: &Value,
+    ctx_actor: Option<&str>,
+) -> Result<Value, CoreError> {
+    let now = core.now();
+    let user: Option<(String, String, String)> = core
+        .conn
+        .query_row(
+            "SELECT id, username, password_hash FROM users WHERE id = ? AND deleted_at IS NULL AND is_active = 1",
+            params![ctx_actor.unwrap_or("")],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+        )
+        .optional()?;
+    let Some((id, username, password_hash)) = user else {
+        return Ok(json!({ "ok": false, "reason": "invalid_password" }));
+    };
+    let ledger = format!("recovery:{username}");
+    if let Some(wait) = recovery_wait(&core.conn, &ledger, now)? {
+        return Ok(wait);
+    }
+    let verified = verify_password(
+        &core.config.pepper,
+        &core.config.argon,
+        &password_hash,
+        &field(payload, "password"),
+    );
+    record_attempt(&core.conn, now, &ledger, verified)?;
+    if !verified {
+        return Ok(json!({ "ok": false, "reason": "invalid_password" }));
+    }
+
+    let code = generate_recovery_code();
+    core.conn.execute(
+        "INSERT INTO recovery_codes (user_id, code_hash, created_at) VALUES (?, ?, ?)
+         ON CONFLICT (user_id) DO UPDATE SET code_hash = excluded.code_hash, created_at = excluded.created_at",
+        params![id, hash_recovery_code(&code), now],
+    )?;
+    safe_audit(
+        &core.conn,
+        now,
+        ctx_actor,
+        Entry {
+            actor: Some(&id),
+            entity: "users",
+            entity_id: &id,
+            action: "update",
+            before: None,
+            after: Some(json!({ "recoveryCodeCreated": true, "username": username })),
+        },
+    );
+    Ok(json!({ "ok": true, "code": code, "createdAt": now }))
+}
+
+/// Set a new password with the code. Returns the code for next time.
+fn reset_with_recovery_code(
+    core: &mut Core,
+    payload: &Value,
+    ctx_actor: Option<&str>,
+) -> Result<Value, CoreError> {
+    let now = core.now();
+    let raw_username = field(payload, "username");
+    let username = js_trim(&raw_username).to_string();
+    let new_password = field(payload, "newPassword");
+    if let Some(detail) = check_password_policy(&username, &new_password) {
+        return Ok(json!({ "ok": false, "reason": "weak_password", "detail": detail }));
+    }
+    let ledger = format!("recovery:{username}");
+    if let Some(wait) = recovery_wait(&core.conn, &ledger, now)? {
+        return Ok(wait);
+    }
+
+    let used_hash = hash_recovery_code(&field(payload, "code"));
+    let user_id: Option<String> = core
+        .conn
+        .query_row(
+            "SELECT u.id FROM users u JOIN recovery_codes r ON r.user_id = u.id
+              WHERE u.username = ? AND r.code_hash = ? AND u.deleted_at IS NULL AND u.is_active = 1",
+            params![username, used_hash],
+            |row| row.get(0),
+        )
+        .optional()?;
+    let Some(user_id) = user_id else {
+        record_attempt(&core.conn, now, &ledger, false)?;
+        safe_audit(
+            &core.conn,
+            now,
+            ctx_actor,
+            Entry {
+                actor: None,
+                entity: "auth",
+                entity_id: &username,
+                action: "login",
+                before: None,
+                after: Some(json!({ "success": false, "outcome": "invalid_recovery_code" })),
+            },
+        );
+        return Ok(json!({ "ok": false, "reason": "invalid_code" }));
+    };
+
+    let password_hash = hash_password(&core.config.pepper, &core.config.argon, &new_password)?;
+    let code = generate_recovery_code();
+    let transaction = core.conn.unchecked_transaction()?;
+    transaction.execute(
+        "UPDATE recovery_codes SET code_hash = ?, created_at = ? WHERE user_id = ?",
+        params![hash_recovery_code(&code), now, user_id],
+    )?;
+    transaction.execute(
+        "UPDATE users SET password_hash = ?, updated_at = ? WHERE id = ?",
+        params![password_hash, now, user_id],
+    )?;
+    transaction.execute(
+        "UPDATE sessions SET revoked_at = ? WHERE user_id = ? AND revoked_at IS NULL",
+        params![now, user_id],
+    )?;
+    // The failed sign-ins that led here must not keep the person waiting.
+    transaction.execute(
+        "DELETE FROM login_attempts WHERE username IN (?, ?) AND success = 0",
+        params![username, ledger],
+    )?;
+    transaction.commit()?;
+
+    core.sessions.clear_for_user(&user_id);
+    safe_audit(
+        &core.conn,
+        now,
+        ctx_actor,
+        Entry {
+            actor: Some(&user_id),
+            entity: "users",
+            entity_id: &user_id,
+            action: "update",
+            before: None,
+            after: Some(json!({
+                "credentialReset": true,
+                "username": username,
+                "via": "recovery_code",
+            })),
+        },
+    );
+    core.sync_user_everywhere(&user_id)?;
+    Ok(json!({ "ok": true, "code": code }))
 }
 
 fn total_users(conn: &Connection) -> Result<i64, CoreError> {
@@ -771,4 +979,144 @@ fn auto_login(
         },
     );
     Ok(answer)
+}
+
+/// Ported from `tests/auth.test.ts` and `tests/auth-hardening.test.ts`.
+#[cfg(test)]
+mod tests {
+    use std::path::PathBuf;
+    use std::time::{Duration, Instant};
+
+    use super::*;
+    use crate::dispatch::CoreConfig;
+
+    const PEPPER: &str = "test-pepper";
+    const WINDOW: Sender = Sender {
+        id: 7,
+        trusted: true,
+        subframe: false,
+    };
+
+    fn open_core(argon: ArgonParams) -> Core {
+        Core::open(CoreConfig {
+            db_path: ":memory:".to_string(),
+            migrations_dir: PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../drizzle"),
+            pepper: PEPPER.to_string(),
+            argon,
+            app_version: "0.1.0".to_string(),
+            system_language: "en-US".to_string(),
+            backups_dir: None,
+            suppress_welcome: true,
+        })
+        .expect("open core")
+    }
+
+    fn try_login(core: &mut Core, username: &str) -> (Value, Duration) {
+        let start = Instant::now();
+        let answer = core.invoke(
+            &WINDOW,
+            "auth:login",
+            json!({ "username": username, "password": "wrong-password-1" }),
+        );
+        (answer, start.elapsed())
+    }
+
+    #[test]
+    fn the_production_cost_is_argon2id_19_mib_two_passes() {
+        let stored =
+            hash_password(PEPPER, &ArgonParams::default(), "correct horse 1").expect("hash");
+        assert!(
+            stored.starts_with("$argon2id$v=19$m=19456,t=2,p=1$"),
+            "{stored}"
+        );
+        let verify = |pepper: &str, password: &str| {
+            verify_password(pepper, &ArgonParams::default(), &stored, password)
+        };
+        assert!(verify(PEPPER, "correct horse 1"));
+        assert!(!verify(PEPPER, "correct horse 2"));
+        assert!(!verify("another-pepper", "correct horse 1"));
+        assert!(!needs_rehash(&stored, &ArgonParams::default()));
+        // A cheaper stored hash is upgraded at the next sign-in.
+        assert!(needs_rehash(
+            "$argon2id$v=19$m=1024,t=2,p=1$c2FsdHNhbHQ$aGFzaA",
+            &ArgonParams::default()
+        ));
+    }
+
+    /// Hashing fails with a cost argon2 refuses, so the internal error shows
+    /// that a sign-in with an unknown name does reach argon2.
+    #[test]
+    fn an_unknown_user_reaches_argon2() {
+        let mut core = open_core(ArgonParams {
+            memory_cost: 1,
+            time_cost: 2,
+            parallelism: 1,
+        });
+        let (answer, _) = try_login(&mut core, "ghost");
+        assert_ne!(answer["reason"], "invalid_credentials", "{answer}");
+    }
+
+    #[test]
+    fn an_unknown_user_costs_as_much_as_a_wrong_password() {
+        let mut core = open_core(ArgonParams::default());
+        let hash =
+            hash_password(PEPPER, &ArgonParams::default(), "right-password-1").expect("hash");
+        core.conn
+            .execute(
+                "INSERT INTO users (id, username, password_hash, role, created_at)
+                 VALUES ('u1', 'budi', ?, 'admin', 1)",
+                [hash],
+            )
+            .expect("user");
+
+        // The fastest of four tries each; the fifth failure would throttle.
+        let mut known = Duration::MAX;
+        let mut unknown = Duration::MAX;
+        for _ in 0..4 {
+            for (name, fastest) in [("budi", &mut known), ("ghost", &mut unknown)] {
+                let (answer, elapsed) = try_login(&mut core, name);
+                assert_eq!(
+                    answer,
+                    json!({ "ok": false, "reason": "invalid_credentials" })
+                );
+                *fastest = elapsed.min(*fastest);
+            }
+        }
+        // One evaluation less would halve it, one more would add half.
+        assert!(
+            unknown > known.mul_f64(0.6) && unknown < known.mul_f64(1.4),
+            "known {known:?}, unknown {unknown:?}"
+        );
+    }
+
+    #[test]
+    fn an_account_older_than_the_install_pepper_signs_in_and_is_upgraded() {
+        let mut core = open_core(ArgonParams::default());
+        let hash =
+            hash_password(FIRST_PEPPER, &ArgonParams::default(), "old-password-1").expect("hash");
+        core.conn
+            .execute(
+                "INSERT INTO users (id, username, password_hash, role, created_at)
+                 VALUES ('u1', 'budi', ?, 'admin', 1)",
+                [hash],
+            )
+            .expect("user");
+        let sender = Sender {
+            id: 1,
+            trusted: true,
+            subframe: false,
+        };
+        let login = json!({ "username": "budi", "password": "old-password-1" });
+        assert_eq!(
+            core.invoke(&sender, "auth:login", login.clone())["ok"],
+            true
+        );
+        let stored: String = core
+            .conn
+            .query_row("SELECT password_hash FROM users", [], |row| row.get(0))
+            .expect("hash");
+        let params = ArgonParams::default();
+        assert!(verify_password(PEPPER, &params, &stored, "old-password-1"));
+        assert_eq!(core.invoke(&sender, "auth:login", login)["ok"], true);
+    }
 }

@@ -21,12 +21,10 @@
     "baseUrl": ".",
     "paths": {
       "@shared/*": ["src/shared/*"],
-      "@main/*": ["src/main/*"],
       "@renderer/*": ["src/renderer/*"],
-      "@preload/*": ["src/preload/*"],
       "@/*": ["src/renderer/*"]
     },
     "types": ["node"]
   },
-  "include": ["src", "tests", "electron.vite.config.ts", "drizzle.config.ts"]
+  "include": ["src", "tests", "scripts", "vite.tauri.config.ts"]
 }

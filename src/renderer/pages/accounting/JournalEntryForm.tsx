@@ -146,6 +146,7 @@ export function JournalEntryForm({
   const f = useFormatters()
   const { toast } = useOptionalToast() ?? {}
   const [draft, setDraft] = useState<JournalDraft>(() => emptyJournalDraft())
+  const [formKey, setFormKey] = useState(0)
   const [initial, setInitial] = useState<string>('')
   const [serverError, setServerError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
@@ -233,6 +234,7 @@ export function JournalEntryForm({
         await onSaved()
         if (keepOpen && !editing) {
           const next = emptyJournalDraft()
+          setFormKey((n) => n + 1)
           setDraft(next)
           setInitial(JSON.stringify({ ...next, lines: next.lines.map(({ key: _k, ...l }) => l) }))
         } else {
@@ -264,7 +266,7 @@ export function JournalEntryForm({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-3xl">
+      <DialogContent formKey={formKey} className="max-h-[90vh] overflow-y-auto sm:max-w-3xl">
         <DialogHeader>
           <DialogTitle>
             {editing ? t('accounting.editEntry') : t('accounting.newEntry')}
@@ -332,6 +334,7 @@ export function JournalEntryForm({
                     }
                     aria-label={t('accounting.form.lineDebit', { n: idx + 1 })}
                     placeholder="0"
+                    currency="base"
                     data-testid={`accounting-journal-debit-${idx}`}
                   />
                   <MoneyInput
@@ -344,6 +347,7 @@ export function JournalEntryForm({
                     }
                     aria-label={t('accounting.form.lineCredit', { n: idx + 1 })}
                     placeholder="0"
+                    currency="base"
                     data-testid={`accounting-journal-credit-${idx}`}
                   />
                   <Button
@@ -464,7 +468,7 @@ export function JournalEntryForm({
 
 /**
  * Epoch seconds for the chosen date: the original timestamp when an edit
- * keeps its date, "now" for today, otherwise local noon of that day.
+ * keeps its date, otherwise local midnight of that day.
  */
 export function entryTimestamp(
   date: string,
@@ -472,9 +476,7 @@ export function entryTimestamp(
   now = new Date()
 ): number {
   if (editing && toDateInputValue(editing.tsUtc) === date) return editing.tsUtc
-  if (date === toDateInputValue(now)) return Math.floor(now.getTime() / 1000)
-  const midnight = dateInputToEpochSeconds(date)
-  return midnight === null ? Math.floor(now.getTime() / 1000) : midnight + 12 * 3600
+  return dateInputToEpochSeconds(date) ?? Math.floor(now.getTime() / 1000)
 }
 
 /** Translated copy for journal post/update failures. */

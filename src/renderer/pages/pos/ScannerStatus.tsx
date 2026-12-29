@@ -68,6 +68,8 @@ export function ScannerStatus({
       </Button>
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent
+          // The field only shows what the scanner sends.
+          guard={false}
           data-testid="pos-scanner-dialog"
           onCloseAutoFocus={(e) => {
             if (!onClosed) return

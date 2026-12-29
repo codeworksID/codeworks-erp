@@ -185,8 +185,18 @@
     "scope": "global"
   },
   {
+    "channel": "auth:createRecoveryCode",
+    "policy": "admin",
+    "scope": "global"
+  },
+  {
     "channel": "auth:getMode",
     "policy": "public",
+    "scope": "global"
+  },
+  {
+    "channel": "auth:getRecoveryStatus",
+    "policy": "admin",
     "scope": "global"
   },
   {
@@ -206,6 +216,11 @@
   },
   {
     "channel": "auth:needsSetup",
+    "policy": "public",
+    "scope": "global"
+  },
+  {
+    "channel": "auth:resetWithRecoveryCode",
     "policy": "public",
     "scope": "global"
   },

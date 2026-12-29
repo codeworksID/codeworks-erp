@@ -18,7 +18,12 @@ import { Input } from '@renderer/components/ui/input'
 import { Label } from '@renderer/components/ui/label'
 import { accountName } from '@renderer/i18n/active'
 import { useT } from '@renderer/i18n/LocaleProvider'
-import { dateInputToEpochSeconds, toDateInputValue, useFormatters } from '@renderer/lib/format'
+import {
+  compareDays,
+  dateInputToEpochSeconds,
+  toDateInputValue,
+  useFormatters,
+} from '@renderer/lib/format'
 import { plainError } from '@renderer/lib/plainError'
 import { cn } from '@renderer/lib/utils'
 import { DateCell, MoneyCell } from '@renderer/pages/shared/Field'
@@ -148,7 +153,8 @@ export function BalancesTab({
         })
         if (cancelled) return
         if (!res.ok) {
-          setLedger(null)
+          setLedger([])
+          setError(plainError(res))
           return
         }
         setLedger(
@@ -167,8 +173,10 @@ export function BalancesTab({
             running: r.balance,
           }))
         )
-      } catch {
-        if (!cancelled) setLedger(null)
+      } catch (err) {
+        if (cancelled) return
+        setLedger([])
+        setError(plainError(err))
       }
     })()
     return () => {
@@ -181,7 +189,11 @@ export function BalancesTab({
     if (!account) return []
     const rows: LedgerRow[] = []
     let running = new Decimal(0)
-    const sorted = entries.filter((j) => j.tsUtc <= asOf).sort((a, b) => a.tsUtc - b.tsUtc)
+    // `entries` come newest day first, last entered first within a day.
+    const sorted = entries
+      .filter((j) => j.tsUtc <= asOf)
+      .reverse()
+      .sort((a, b) => compareDays(a.tsUtc, b.tsUtc))
     for (const entry of sorted) {
       for (const line of entry.lines) {
         if (line.accountId !== account.id) continue
@@ -321,6 +333,8 @@ export function BalancesTab({
       h.accessor('tsUtc', {
         header: t('accounting.date'),
         size: 120,
+        sortFn: (a, b) =>
+          compareDays((a.original as LedgerRow).tsUtc, (b.original as LedgerRow).tsUtc),
         cell: (i) => <DateCell value={i.getValue()} />,
       }),
       h.display({

@@ -3,7 +3,7 @@
  * region:get / region:apply, currencies:list / currencies:setActive, and the
  * Indonesia-only behaviour that switches off for another country.
  *
- * Runs against the TypeScript backend (oracle) and the Rust port. The
+ * Runs against the Rust core. The
  * clock is frozen at T0 = 2027-01-15 08:00 UTC, so [YYYY] is 2027.
  *
  * The harness starts with no users, so the boot upgrade (ensureRegion)
@@ -12,7 +12,7 @@
  * both backends start from the same accounts (the Rust core seeds the
  * chart lazily).
  */
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import {
   ADMIN_WINDOW,
   insertAccount,
@@ -53,8 +53,6 @@ import {
 } from './region-kit'
 import { monthRange } from './reports-kit'
 import { auditRows, DOC_KEYS, doc, NANOID } from './sales-kit'
-
-vi.mock('electron', async () => (await import('./electron-mock')).electronMock)
 
 const GUEST_WINDOW = 9
 const LOCKED = {

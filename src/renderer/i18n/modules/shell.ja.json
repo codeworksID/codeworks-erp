@@ -1,7 +1,8 @@
 {
-  "trash.title": "最近削除した項目",
-  "trash.pageTitle": "最近削除した項目",
+  "trash.title": "ゴミ箱",
+  "trash.pageTitle": "ゴミ箱",
   "trash.pageSubtitle": "削除したレコードはここに残り、管理者が復元できます。",
+  "trash.olderLeftOut": "これより古い削除はここには表示されません。監査ログですべて確認できます。",
   "trash.refresh": "更新",
   "trash.column.module": "モジュール",
   "trash.column.code": "コード／番号",
@@ -44,7 +45,6 @@
   "login.feature.stock.title": "リアルタイム在庫管理",
   "login.feature.stock.body": "移動平均法による複数倉庫の在庫管理。棚卸と倉庫間移動に対応します。",
   "login.forgotTitle": "パスワードをお忘れですか？",
-  "login.forgotBody": "管理者に「設定 › ユーザー」からのリセットを依頼してください。",
   "login.devAccounts": "開発用アカウント:",
   "login.devAdmin": "管理者:",
   "login.devStaff": "スタッフ:",

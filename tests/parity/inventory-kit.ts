@@ -141,6 +141,14 @@ export async function newItem(
   return (res.item as { id: string }).id
 }
 
+/**
+ * A deleted item that still has stock. The app refuses to make one now, but
+ * files from before that rule can hold them.
+ */
+export async function tombstone(backend: Backend, id: string): Promise<void> {
+  await backend.exec('UPDATE items SET deleted_at = 1 WHERE id = ?', [id])
+}
+
 /** The MAIN warehouse id (created on first call). */
 export async function mainWarehouse(backend: Backend): Promise<string> {
   const res = await ok(backend, 'inventory:getDefaultWarehouse', {})

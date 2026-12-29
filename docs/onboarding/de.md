@@ -13,7 +13,7 @@ In den Beispielen geht es um Kopi Senja, einen Kaffeegroßhändler in Indonesien
 
 ## App installieren und Firma einrichten
 
-Starten Sie die Installationsdatei `CodeWorks-ERP-0.1.0-x64.exe` und folgen Sie den Schritten. Öffnen Sie CodeWorks ERP danach über das Startmenü. Beim ersten Start fragt die App vier Dinge ab:
+Starten Sie die Installationsdatei und folgen Sie den Schritten. Öffnen Sie CodeWorks ERP danach über das Startmenü. Beim ersten Start fragt die App vier Dinge ab:
 
 1. **Sprache.** Wählen Sie eine der neun Sprachen und klicken Sie auf **Weiter**. Diese Anleitung verwendet Deutsch.
 2. **Ihr Konto.** Wählen Sie einen Benutzernamen und ein Passwort mit mindestens 8 Zeichen und klicken Sie auf **Konto anlegen**. Das ist das Administratorkonto.
@@ -23,7 +23,7 @@ Starten Sie die Installationsdatei `CodeWorks-ERP-0.1.0-x64.exe` und folgen Sie 
 Es erscheint ein Fenster mit dem Titel **Ihre Bücher sind bereit**. Klicken Sie auf **Vorerst überspringen**, um dieser Anleitung zu folgen, oder machen Sie zuerst den einminütigen Rundgang.
 
 > [!WARNING]
-> Bewahren Sie Ihr Passwort sicher auf. Die App kann Ihnen keine E-Mail für ein vergessenes Passwort schicken, denn Ihr Konto gibt es nur auf Ihrem PC.
+> Danach zeigt die App Ihren **Wiederherstellungscode**, nur ein einziges Mal. Notieren Sie ihn und bewahren Sie ihn nicht auf diesem Computer auf: Damit legen Sie ein neues Passwort fest, wenn Sie Ihres vergessen. Eine E-Mail zum Zurücksetzen gibt es nicht, denn Ihr Konto gibt es nur auf Ihrem PC.
 
 ## So finden Sie sich zurecht
 
@@ -36,7 +36,7 @@ Sie beginnen in der **Übersicht**. Sie zeigt Umsatz, Gewinn und was Kunden Ihne
 | Betrieb | Fertigung, Projekte, Bau | Waren herstellen und Kundenaufträge abwickeln |
 | Finanzen | Buchhaltung, Bankabgleich, Anlagen, Berichte | Gewinn, Geldbestand und Steuern sehen |
 | Personal | Zeiterfassung, Urlaub, Spesen, Lohnabrechnung | Arbeitszeiten erfassen und Mitarbeiter bezahlen |
-| System | Einstellungen, Firmenprofil, Sicherung, Prüfprotokoll, Kürzlich gelöscht | Die App und Ihre Daten verwalten |
+| System | Einstellungen, Firmenprofil, Sicherung, Prüfprotokoll, Papierkorb | Die App und Ihre Daten verwalten |
 
 Sie sehen nur die Module, die Sie bei der Einrichtung gewählt haben. Ein Administrator kann die übrigen unter **Einstellungen > Module** einschalten. Beim Ausschalten eines Moduls wird nichts gelöscht.
 
@@ -316,9 +316,9 @@ Diese Kopien liegen auf demselben PC. Sie helfen also nicht, wenn er kaputtgeht 
 > [!WARNING]
 > Notieren Sie das Wiederherstellungspasswort der verschlüsselten Kopie. Sie brauchen es, um Ihre Daten auf einem neuen PC wiederherzustellen. Beim Wiederherstellen wird alles ersetzt, was seit dieser Sicherung erfasst wurde.
 
-### Prüfprotokoll und Kürzlich gelöscht
+### Prüfprotokoll und Papierkorb
 
-Das **Prüfprotokoll** zeigt, wer wann etwas angelegt, geändert oder gelöscht hat. Niemand kann es bearbeiten. Unter **Kürzlich gelöscht** kann ein Administrator gelöschte Artikel, Kunden, Lieferanten und Entwürfe zurückholen.
+Das **Prüfprotokoll** zeigt, wer wann etwas angelegt, geändert oder gelöscht hat. Niemand kann es bearbeiten. Im **Papierkorb** kann ein Administrator gelöschte Artikel, Kunden, Lieferanten und Entwürfe zurückholen.
 
 ## Häufige Probleme
 
@@ -333,4 +333,4 @@ Drücken Sie zuerst **F1**: Die Hilfe erklärt die aktuelle Seite und kann Sie d
 | Sie können eine Rechnung nicht stornieren | Stornieren Sie zuerst ihre Zahlungen und Gutschriften |
 | Sie können mit einem älteren Datum nicht speichern oder buchen | Dieser Monat ist abgeschlossen. Ein Administrator kann ihn unter **Buchhaltung** wieder öffnen |
 | Ein Benutzer hat sein Passwort vergessen | Ein Administrator setzt es auf der Seite **Benutzer** zurück |
-| Der einzige Administrator hat sein Passwort vergessen | Das Werkzeug zum Zurücksetzen liegt dem Quellcode der App bei und erfordert technische Kenntnisse. Mit einem zweiten Administratorkonto vermeiden Sie das |
+| Der einzige Administrator hat sein Passwort vergessen | Klicken Sie auf der Anmeldeseite auf **Passwort vergessen?** und geben Sie den Wiederherstellungscode ein. Ohne Code kann nur ein anderer Administrator das Passwort zurücksetzen. Prüfen Sie auf der Seite **Benutzer**, ob Sie einen Code haben |

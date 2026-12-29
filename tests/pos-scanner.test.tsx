@@ -1,49 +1,14 @@
 /**
- * The till's scanner status: reading Windows' device list, guessing the
- * scanner, and what the cashier sees as it is plugged in, pulled out and used.
+ * The till's scanner status: what the cashier sees as it is plugged in, pulled out and used.
  */
 import { act, fireEvent, render, screen } from '@testing-library/react'
 import { useRef } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { describeDevice, parseKeyboardList } from '../src/main/pos/scanner'
-import type { ErpApi } from '../src/preload'
 import { LocaleProvider } from '../src/renderer/i18n/LocaleProvider'
 import { ScannerStatus } from '../src/renderer/pages/pos/ScannerStatus'
 import { useScanner } from '../src/renderer/pages/pos/useScanner'
+import type { ErpApi } from '../src/shared/erp-api'
 import type { PosDeviceInfo } from '../src/shared/ipc-modules/pos'
-
-describe('reading the device list', () => {
-  it('reads each present device once, in a fixed order', () => {
-    const text = [
-      '',
-      'HKEY_LOCAL_MACHINE\\SYSTEM\\CurrentControlSet\\Services\\kbdhid\\Enum',
-      '    Count    REG_DWORD    0x4',
-      '    0    REG_SZ    HID\\VID_3151&PID_4015&MI_01&Col03\\a&1&0&0002',
-      '    1    REG_SZ    HID\\VID_3151&PID_4015&MI_00\\a&2&0&0000',
-      '    2    REG_SZ    HID\\Vid_05e0&Pid_1200\\7&3&0&0000',
-      '    3    REG_SZ    HID\\{00001124-0000-1000-8000-00805f9b34fb}_VID&000204e8_PID&7021\\8&4&0&0000',
-    ].join('\r\n')
-    expect(parseKeyboardList(text)).toEqual([
-      { id: '04E8:7021', connection: 'bluetooth' },
-      { id: '05E0:1200', connection: 'usb' },
-      { id: '3151:4015', connection: 'usb' },
-    ])
-  })
-
-  it('guesses a scanner from the maker or the name', () => {
-    const usb = (id: string) => ({ id, connection: 'usb' as const })
-    expect(describeDevice(usb('05E0:1200'), null)).toMatchObject({
-      name: 'Zebra',
-      likelyScanner: true,
-    })
-    expect(describeDevice(usb('1234:0001'), 'USB BarCode Reader').likelyScanner).toBe(true)
-    expect(describeDevice(usb('3151:4015'), 'MonsGeek Keyboard').likelyScanner).toBe(false)
-    expect(describeDevice(usb('3151:4015'), null)).toMatchObject({
-      name: null,
-      likelyScanner: false,
-    })
-  })
-})
 
 const KEYBOARD: PosDeviceInfo = {
   id: '3151:4015',

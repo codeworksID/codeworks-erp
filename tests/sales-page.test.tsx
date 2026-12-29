@@ -17,6 +17,7 @@ import {
   buildSalesApi,
   creditNote,
   invoice,
+  invoiceLine,
   mountRoute,
   NOW_S,
   order,
@@ -293,6 +294,7 @@ describe('SalesPage — regressions', () => {
     expect(api.createQuote.mock.calls[0]?.[0]).toEqual({
       customerId: 'cust-1',
       currencyCode: 'IDR',
+      pricesIncludeTax: false,
       lines: [
         { itemId: 'item-1', description: 'Widget', qty: '7', unitPrice: '100000', taxRate: '11' },
       ],
@@ -467,6 +469,79 @@ describe('SalesPage — conversions, edit and duplicate via intents', () => {
     await waitFor(() =>
       expect(screen.getByTestId('probe-route')).toHaveTextContent('creditNoteDetail')
     )
+  })
+})
+
+describe('SalesPage — prices that include tax', () => {
+  const INSIDE = {
+    pricesIncludeTax: true,
+    subtotal: '150000.0000',
+    taxAmount: '16500.0000',
+    total: '166500.0000',
+  }
+  const LINE = { qty: '10.0000', unitPrice: '16650.0000', taxRate: '11' }
+
+  it('unticking a draft invoice shows the new total and is sent as false', async () => {
+    const draft = invoice({ status: 'draft', ...INSIDE })
+    const api = buildSalesApi({
+      listInvoices: vi.fn(async () => ({ ok: true, invoices: [draft] })),
+      getInvoice: vi.fn(async () => ({ ok: true, invoice: draft, lines: [invoiceLine(LINE)] })),
+    })
+    requestSalesIntent({ form: { kind: 'invoice', editId: 'inv-1' } })
+    mountRoute(api, 'sales')
+    const tick = await screen.findByTestId('sales-form-prices-include-tax')
+    await waitFor(() => expect(tick).toBeChecked())
+    const total = () => screen.getByTestId('sales-form-totals-total')
+    expect(total()).toHaveTextContent('Rp 166,500')
+    await userEvent.click(tick)
+    expect(total()).toHaveTextContent('Rp 184,815')
+    await userEvent.click(screen.getByTestId('sales-form-save'))
+    await waitFor(() => expect(api.updateInvoice).toHaveBeenCalled())
+    expect(api.updateInvoice.mock.calls[0]?.[0]).toMatchObject({ pricesIncludeTax: false })
+  })
+
+  it('a credit note follows its invoice and the tick cannot be changed', async () => {
+    const api = buildSalesApi({
+      listInvoices: vi.fn(async () => ({ ok: true, invoices: [invoice(INSIDE)] })),
+      getInvoiceReturnableLines: vi.fn(async () => ({
+        ok: true,
+        lines: [
+          {
+            itemId: 'item-1',
+            itemName: 'Widget',
+            unitPrice: '16650.0000',
+            taxRate: '11',
+            invoicedQty: '10.0000',
+            returnedQty: '0.0000',
+            returnableQty: '10.0000',
+          },
+        ],
+      })),
+    })
+    requestSalesIntent({ creditNoteFromInvoiceId: 'inv-1' })
+    mountRoute(api, 'sales')
+    const tick = await screen.findByTestId('credit-note-prices-include-tax')
+    await waitFor(() => expect(tick).toBeChecked())
+    expect(tick).toBeDisabled()
+    await screen.findByTestId('credit-note-line-qty-0')
+    await userEvent.click(screen.getByTestId('credit-note-save'))
+    await waitFor(() => expect(api.createCreditNote).toHaveBeenCalled())
+    expect(api.createCreditNote.mock.calls[0]?.[0]).toMatchObject({ pricesIncludeTax: true })
+  })
+
+  it('a template made from such an invoice keeps the tick', async () => {
+    const source = invoice(INSIDE)
+    const api = buildSalesApi({
+      listInvoices: vi.fn(async () => ({ ok: true, invoices: [source] })),
+      getInvoice: vi.fn(async () => ({ ok: true, invoice: source, lines: [invoiceLine(LINE)] })),
+    })
+    requestSalesIntent({ tab: 'recurring', recurringFromInvoiceId: 'inv-1' })
+    mountRoute(api, 'sales')
+    await waitFor(() => expect(screen.getByTestId('recurring-prices-include-tax')).toBeChecked())
+    expect(screen.getByTestId('recurring-totals-total')).toHaveTextContent('Rp 166,500')
+    await userEvent.click(screen.getByTestId('recurring-save'))
+    await waitFor(() => expect(api.createRecurringInvoice).toHaveBeenCalled())
+    expect(api.createRecurringInvoice.mock.calls[0]?.[0]).toMatchObject({ pricesIncludeTax: true })
   })
 })
 

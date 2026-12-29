@@ -172,7 +172,7 @@ on.
 
 ## Updates
 
-The update banner appears for administrators only. It asks the shell for the
+The update banner appears for administrators only. It asks the app for the
 update state when the app opens and every fifteen minutes after that. There
 are six states: `disabled`, `idle`, `checking`, `downloading`, `ready` and
 `error`.
@@ -182,12 +182,12 @@ The installer runs when you press it and the app reopens on the new version.
 Nothing installs behind your back.
 
 A build with no update feed reports `disabled` and never contacts a server.
-That covers development builds and the bridge used by the parity suite. A
+That covers development builds. A
 signed release build is configured at compile time, and the update signature
-is verified before anything is staged. The release steps, including the Tauri
+is verified before anything is staged. The release steps, including the
 update manifest, live in [`docs/release-runbook.md`](release-runbook.md).
 
-The app sends no telemetry, so an update check is the only request the shell
+The app sends no telemetry, so an update check is the only request the app
 makes on its own schedule. It goes to GitHub, which sees the request like any
 download. The privacy page covers that in plain language.
 

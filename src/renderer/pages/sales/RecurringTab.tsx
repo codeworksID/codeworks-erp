@@ -10,9 +10,12 @@
 
 import { DataTable } from '@renderer/components/DataTable'
 import {
+  applyDefaultTaxCode,
   createEmptyLine,
   currencyOptions,
   DocumentTotals,
+  defaultTaxCodeIdForSide,
+  findTaxCode,
   isBlankLine,
   type LineDraft,
   LineItemsEditor,
@@ -22,6 +25,9 @@ import {
   normalizeDecimal,
   PartyCombobox,
   standardTaxRate,
+  useDocumentAmounts,
+  useTaxCodes,
+  useTaxRounding,
   validateLines,
 } from '@renderer/components/documents'
 import { Button } from '@renderer/components/ui/button'
@@ -55,7 +61,6 @@ import { baseCurrency } from '@renderer/state/Region'
 import type { Customer, InventoryItem, RecurringTemplate, SalesInvoice } from '@shared/ipc'
 import type { RowData } from '@tanstack/react-table'
 import { legacyCreateColumnHelper } from '@tanstack/react-table/legacy'
-import Decimal from 'decimal.js'
 import { Pause, Pencil, Play, Plus, RefreshCw, Trash2 } from 'lucide-react'
 import { type FormEvent, useCallback, useEffect, useMemo, useState } from 'react'
 import { addInterval } from './salesData'
@@ -98,6 +103,7 @@ export function RecurringTab({
   const t = useT()
   const toast = useOptionalToast()?.toast
   const masters = useSalesMasters()
+  const rounding = useTaxRounding()
   const [templates, setTemplates] = useState<RecurringTemplate[]>([])
   const [loading, setLoading] = useState(true)
   const [dialog, setDialog] = useState<
@@ -208,11 +214,15 @@ export function RecurringTab({
         nextRunDate: tpl.nextRunDate,
         endDate: tpl.endDate,
         currencyCode: tpl.currencyCode,
-        total: computePerRunTotal(tpl.lines).total,
+        total: linesTotals(linesFromServer(tpl.lines), {
+          currency: tpl.currencyCode,
+          rounding,
+          pricesIncludeTax: tpl.pricesIncludeTax,
+        }).total,
         isActive: tpl.isActive,
         tpl,
       })),
-    [templates]
+    [templates, rounding]
   )
 
   // Handlers are recreated every render; the columns only need to refresh with busyId / locale.
@@ -444,6 +454,17 @@ export function RecurringTemplateDialog({
   const [lines, setLines] = useState<LineDraft[]>(() =>
     template ? linesFromServer(template.lines, items) : [emptyLine()]
   )
+  const [pricesIncludeTax, setPricesIncludeTax] = useState(template?.pricesIncludeTax === true)
+  const { taxCodes, defaults: taxDefaults } = useTaxCodes()
+  const defaultTaxCodeId = defaultTaxCodeIdForSide(taxCodes, taxDefaults, 'sales')
+  const defaultCodeRate = findTaxCode(taxCodes, defaultTaxCodeId)?.rate
+  useEffect(() => {
+    if (!defaultTaxCodeId) return
+    setLines((prev) => {
+      const next = applyDefaultTaxCode(prev, defaultTaxCodeId, defaultCodeRate)
+      return next.every((l, i) => l === prev[i]) ? prev : next
+    })
+  }, [defaultTaxCodeId, defaultCodeRate])
   const [interval, setIntervalValue] = useState<Interval>(template?.interval ?? 'monthly')
   const [nextRunDate, setNextRunDate] = useState(
     template?.nextRunDate ?? addInterval(today, 'monthly')
@@ -463,6 +484,7 @@ export function RecurringTemplateDialog({
         if (cancelled || !res.ok) return
         setCustomerId(res.invoice.customerId)
         setCurrencyCode(res.invoice.currencyCode)
+        setPricesIncludeTax(res.invoice.pricesIncludeTax === true)
         setLines(linesFromServer(res.lines, items))
       })
       .catch(() => undefined)
@@ -471,7 +493,11 @@ export function RecurringTemplateDialog({
     }
   }, [sourceInvoiceId, items, template])
 
-  const totals = linesTotals(lines)
+  const totals = useDocumentAmounts(lines, {
+    side: 'sales',
+    currency: currencyCode,
+    pricesIncludeTax,
+  })
   const lineErrors = useMemo(
     () =>
       validateLines(
@@ -509,6 +535,7 @@ export function RecurringTemplateDialog({
       return (
         customerId !== template.customerId ||
         currencyCode !== template.currencyCode ||
+        pricesIncludeTax !== (template.pricesIncludeTax === true) ||
         interval !== template.interval ||
         nextRunDate !== template.nextRunDate ||
         (endDate || null) !== template.endDate ||
@@ -517,7 +544,18 @@ export function RecurringTemplateDialog({
       )
     }
     return customerId !== '' || linesSignature(lines) !== linesSignature([emptyLine()])
-  }, [template, customerId, currencyCode, interval, nextRunDate, endDate, isActive, lines, items])
+  }, [
+    template,
+    customerId,
+    currencyCode,
+    pricesIncludeTax,
+    interval,
+    nextRunDate,
+    endDate,
+    isActive,
+    lines,
+    items,
+  ])
 
   const guard = useUnsavedChangesGuard(dirty, t('sales.form.unsavedBody'))
 
@@ -533,6 +571,7 @@ export function RecurringTemplateDialog({
         qty: normalizeDecimal(l.qty) || '0',
         unitPrice: normalizeDecimal(l.unitPrice) || '0',
         taxRate: normalizeDecimal(l.taxRate) || '0',
+        ...(l.taxCodeId ? { taxCodeId: l.taxCodeId } : {}),
       }))
     if (cleanedLines.length === 0) return
     setBusy(true)
@@ -542,6 +581,7 @@ export function RecurringTemplateDialog({
           id: template.id,
           customerId,
           currencyCode,
+          pricesIncludeTax,
           lines: cleanedLines,
           interval,
           nextRunDate,
@@ -560,6 +600,7 @@ export function RecurringTemplateDialog({
         const res = await window.api.createRecurringInvoice({
           customerId,
           currencyCode,
+          pricesIncludeTax,
           lines: cleanedLines,
           interval,
           nextRunDate,
@@ -703,6 +744,7 @@ export function RecurringTemplateDialog({
                 onChange={setLines}
                 showDescription={false}
                 currency={currencyCode}
+                pricesIncludeTax={pricesIncludeTax}
                 errors={lineErrors}
                 testIdPrefix="recurring-lines"
               />
@@ -765,6 +807,19 @@ export function RecurringTemplateDialog({
             </label>
           </div>
 
+          <label className="flex items-center gap-2 text-sm">
+            <input
+              type="checkbox"
+              role="switch"
+              aria-checked={pricesIncludeTax}
+              checked={pricesIncludeTax}
+              onChange={(e) => setPricesIncludeTax(e.target.checked)}
+              className="h-4 w-4 accent-primary"
+              data-testid="recurring-prices-include-tax"
+            />
+            {t('documents.pricesIncludeTax')}
+          </label>
+
           <DocumentTotals
             currency={currencyCode}
             subtotal={totals.subtotal}
@@ -791,16 +846,4 @@ export function RecurringTemplateDialog({
       </DialogContent>
     </Dialog>
   )
-}
-
-function computePerRunTotal(
-  rawLines: readonly { qty: string; unitPrice: string; taxRate?: string | undefined }[]
-): { total: string } {
-  let total = new Decimal(0)
-  for (const l of rawLines) {
-    const sub = new Decimal(l.qty || '0').times(new Decimal(l.unitPrice || '0'))
-    const tax = sub.times(new Decimal(l.taxRate || '0')).dividedBy(100)
-    total = total.plus(sub).plus(tax)
-  }
-  return { total: total.toFixed(4) }
 }

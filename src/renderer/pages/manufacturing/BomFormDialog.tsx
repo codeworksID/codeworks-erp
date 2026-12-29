@@ -283,6 +283,7 @@ export function BomFormDialog({ bomId, onClose, onSaved }: BomFormDialogProps) {
             >
               <MoneyInput
                 value={labourCost}
+                currency="base"
                 onChange={setLabourCost}
                 data-testid="bom-labour-cost"
               />
@@ -293,6 +294,7 @@ export function BomFormDialog({ bomId, onClose, onSaved }: BomFormDialogProps) {
             >
               <MoneyInput
                 value={overheadCost}
+                currency="base"
                 onChange={setOverheadCost}
                 data-testid="bom-overhead-cost"
               />

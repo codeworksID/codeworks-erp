@@ -6,7 +6,7 @@
  */
 
 import { standardTaxRate } from '@renderer/components/documents/constants'
-import type { LineDraft } from '@renderer/components/documents/lineItems'
+import { type LineDraft, normalizeDecimal } from '@renderer/components/documents/lineItems'
 import { businessErrorMessage } from '@renderer/lib/businessErrors'
 import { toDate, toDateInputValue, toDecimalSafe } from '@renderer/lib/format'
 import { plainError } from '@renderer/lib/plainError'
@@ -62,6 +62,19 @@ export function purchasingErrorMessage(
   if (code.endsWith('_INSUFFICIENT_STOCK')) return t('purchasing.err.insufficientStock')
   if (code.endsWith('_OVERPAYMENT')) return t('purchasing.err.overpayment')
   if (message.includes('cannot_delete_po_with_bills')) return t('purchasing.cannotDeleteWithBills')
+  const removed = /order_line_received: (.+)$/.exec(message)
+  if (removed) return t('purchasing.err.lineReceived', { item: removed[1] ?? '' })
+  const below = /order_qty_below_received: (.+) \S+ < (\S+)$/.exec(message)
+  if (below) {
+    return t('purchasing.err.qtyBelowReceived', {
+      item: below[1] ?? '',
+      qty: normalizeDecimal(below[2]),
+    })
+  }
+  if (message.includes('order_party_received')) return t('purchasing.err.partyReceived')
+  if (message.includes('purchase_order_has_receipts')) {
+    return t('commerce.err.purchase_order_has_receipts')
+  }
   return businessErrorMessage(t, res)
 }
 

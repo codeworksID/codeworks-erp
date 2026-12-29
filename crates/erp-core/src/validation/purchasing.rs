@@ -95,6 +95,7 @@ fn optional_cash_code(object: &Map<String, Value>, key: &str) -> Result<(), Stri
 }
 
 fn validate_document_line(item: &Map<String, Value>) -> Result<(), String> {
+    optional_string_len(item, "id", 1, None)?;
     match item.get("itemId") {
         None => {}
         Some(Value::String(text)) if !text.is_empty() => {}

@@ -96,7 +96,7 @@ export const adminTopics: readonly HelpTopic[] = [
     sections: [
       section('users', 'add', 4),
       section('users', 'roles', 4),
-      section('users', 'access', 4),
+      section('users', 'access', 5),
       section('users', 'autoLogin', 3),
     ],
     tipKeys: ['help.users.tip1', 'help.users.tip2'],

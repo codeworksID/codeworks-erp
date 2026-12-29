@@ -24,6 +24,7 @@ use crate::hr::is_admin;
 use crate::jsfmt::{self, locale_compare_ids, to_fixed};
 use crate::localtime;
 use crate::money::money;
+use crate::schedule;
 use crate::{guard, Core};
 
 const DAY: i64 = 86_400;
@@ -61,13 +62,13 @@ fn d_mul(a: Decimal, b: Decimal) -> Result<Decimal, CoreError> {
 /// `lineToBase`: base-currency lines at face value, others at their locked
 /// rate (`1` when the snapshot is an empty string).
 fn line_to_base(
-    conn: &Connection,
+    base: &str,
     amount: &str,
     currency: &str,
     rate: &str,
 ) -> Result<Decimal, CoreError> {
     let amount = dec(amount)?;
-    if currency == crate::region::base_currency(conn) {
+    if currency == base {
         return Ok(amount);
     }
     let rate = if rate.is_empty() {
@@ -78,13 +79,9 @@ fn line_to_base(
     d_mul(amount, rate)
 }
 
-fn ceil_days(later: i64, earlier: i64) -> i64 {
-    let diff = later - earlier;
-    if diff <= 0 {
-        0
-    } else {
-        (diff + DAY - 1) / DAY
-    }
+/// Calendar days from `earlier` to `later`: 0 on the same local day.
+fn days_between(later: i64, earlier: i64) -> i64 {
+    localtime::day_number(later) - localtime::day_number(earlier)
 }
 
 fn floor_days(later: i64, earlier: i64) -> i64 {
@@ -304,7 +301,7 @@ fn find_account(
 }
 
 /// The canonical open-item computation: sums the anchor-account lines dated
-/// on or before `as_of` per document, resolving payments and credit / debit
+/// up to the day of `as_of` per document, resolving payments and credit / debit
 /// notes through their mapped documents.
 fn list_open_items(
     conn: &Connection,
@@ -367,7 +364,7 @@ fn list_open_items(
     binds.extend(case_params);
     binds.extend(join_params);
     binds.push(SqlValue::Text(account_id));
-    binds.push(SqlValue::Integer(as_of));
+    binds.push(SqlValue::Integer(localtime::day_end(as_of)));
     binds.extend(ref_types);
 
     let rows: Vec<(Option<String>, String, String, String, String)> = {
@@ -384,14 +381,15 @@ fn list_open_items(
         mapped_rows.collect::<Result<Vec<_>, _>>()?
     };
 
+    let base = crate::region::base_currency(conn);
     let sign = Decimal::from(spec.sign);
     let mut order: Vec<String> = Vec::new();
     let mut totals: HashMap<String, Decimal> = HashMap::new();
     for (doc_id, debit, credit, currency, rate) in rows {
         let Some(doc_id) = doc_id else { continue };
         let net = d_sub(
-            line_to_base(conn, &debit, &currency, &rate)?,
-            line_to_base(conn, &credit, &currency, &rate)?,
+            line_to_base(&base, &debit, &currency, &rate)?,
+            line_to_base(&base, &credit, &currency, &rate)?,
         )?;
         let signed = d_mul(net, sign)?;
         match totals.get_mut(&doc_id) {
@@ -692,7 +690,7 @@ fn work_orders_overdue(conn: &Connection, now: i64) -> Result<Option<Value>, Cor
          ORDER BY w.due_at_utc ASC, w.document_number ASC",
     )?;
     let rows = statement
-        .query_map([now], |row| {
+        .query_map([localtime::day_start(now)], |row| {
             Ok((
                 row.get::<_, String>(0)?,
                 row.get::<_, Option<String>>(1)?,
@@ -717,7 +715,7 @@ fn work_orders_overdue(conn: &Connection, now: i64) -> Result<Option<Value>, Cor
             sublabel: Some(format!("{item_name} ({sku})")),
             amount: None,
             date_utc: Some(due_at_utc),
-            days: Some((now - due_at_utc).div_euclid(DAY)),
+            days: Some(days_between(now, due_at_utc)),
             qty: Some(to_fixed(&qty, 4)),
         });
     }
@@ -1075,12 +1073,59 @@ pub(crate) fn handle(
         "notifications:list" => {
             let now = core.now();
             match run(core.connection(), now, ctx_actor) {
-                Ok(value) => value,
+                Ok(mut value) => {
+                    if let (Some(problem), Some(list)) =
+                        (backup_problem(core), value["notifications"].as_array_mut())
+                    {
+                        list.push(problem);
+                    }
+                    value
+                }
                 Err(error) => guard::internal_error(&error_message(&error)),
             }
         }
         _ => guard::internal_error("unknown notifications channel"),
     }
+}
+
+/// The latest backup failed or left a company out. Shown to those who can do
+/// something about it, in every company, until a complete backup is made.
+fn backup_problem(core: &Core) -> Option<Value> {
+    if !core.caller.as_ref()?.home_admin {
+        return None;
+    }
+    let problem = schedule::problem(core.data_dir.as_deref()?)?;
+    if problem.reason.is_some() {
+        return Some(notification_json(
+            "backupFailed",
+            "critical",
+            1,
+            None,
+            Vec::new(),
+        ));
+    }
+    let entries: Vec<Entry> = problem
+        .missing
+        .into_iter()
+        .map(|company| Entry {
+            id: format!("company-{}", company.id),
+            ref_type: "backup",
+            label: company.name,
+            sublabel: None,
+            amount: None,
+            date_utc: None,
+            days: None,
+            qty: None,
+        })
+        .collect();
+    let count = entries.len();
+    Some(notification_json(
+        "backupIncomplete",
+        "critical",
+        count,
+        None,
+        entries,
+    ))
 }
 
 fn error_message(error: &CoreError) -> String {
@@ -1095,20 +1140,20 @@ fn run(conn: &Connection, now: i64, ctx_actor: Option<&str>) -> Result<Value, Co
 
     let overdue: Vec<OpenItem> = open_receivables(conn, now)?
         .into_iter()
-        .filter(|item| item.due_at_utc < now)
+        .filter(|item| days_between(now, item.due_at_utc) > 0)
         .collect();
     if let Some(value) = money_notification("overdueInvoices", "critical", &overdue, |item| {
-        ceil_days(now, item.due_at_utc)
+        days_between(now, item.due_at_utc)
     })? {
         notifications.push(value);
     }
 
     let soon: Vec<OpenItem> = open_payables(conn, now)?
         .into_iter()
-        .filter(|item| item.due_at_utc >= now && item.due_at_utc <= now + 7 * DAY)
+        .filter(|item| (0..=7).contains(&days_between(item.due_at_utc, now)))
         .collect();
     if let Some(value) = money_notification("billsDueSoon", "warning", &soon, |item| {
-        floor_days(item.due_at_utc, now)
+        days_between(item.due_at_utc, now)
     })? {
         notifications.push(value);
     }

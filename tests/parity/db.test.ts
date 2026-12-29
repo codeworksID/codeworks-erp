@@ -1,10 +1,10 @@
 /**
  * Parity — database open, migrations and first-boot seed.
  *
- * Runs against the TypeScript backend (oracle) and the Rust port.
+ * Runs against the Rust core.
  *
  * Covered:
- *   - all 30 SQL migrations apply: 109 tables, the append-only audit
+ *   - all 33 SQL migrations apply: 110 tables, the append-only audit
  *     triggers, the partial unique indexes;
  *   - the bookkeeping table `__drizzle_migrations` holds one row per
  *     migration with the file's sha256 and the journal timestamp, so
@@ -18,10 +18,8 @@ import { createHash } from 'node:crypto'
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it } from 'vitest'
 import { BACKENDS, MIGRATIONS_DIR, ROOT } from './harness'
-
-vi.mock('electron', async () => (await import('./electron-mock')).electronMock)
 
 interface JournalEntry {
   idx: number
@@ -39,13 +37,13 @@ describe.each(BACKENDS)('database ($name backend)', (backend) => {
     await backend.stop()
   })
 
-  it('applies every migration: 109 tables', async () => {
+  it('applies every migration: 110 tables', async () => {
     await backend.start()
     const tables = await backend.sql<{ name: string }>(
       "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name <> '__drizzle_migrations' ORDER BY name"
     )
     const names = tables.map((t) => t.name)
-    expect(names.length).toBe(109)
+    expect(names.length).toBe(110)
     for (const expected of [
       'app_meta',
       'audit_log',
@@ -108,7 +106,7 @@ describe.each(BACKENDS)('database ($name backend)', (backend) => {
       'SELECT hash, created_at FROM __drizzle_migrations ORDER BY created_at ASC'
     )
     const entries = journal()
-    expect(entries.length).toBe(30)
+    expect(entries.length).toBe(33)
     expect(rows.length).toBe(entries.length)
     entries.forEach((entry, i) => {
       const sqlText = readFileSync(join(MIGRATIONS_DIR, `${entry.tag}.sql`), 'utf8')
@@ -165,7 +163,7 @@ describe.each(BACKENDS)('database ($name backend)', (backend) => {
       const migrations = await backend.sql<{ n: number }>(
         'SELECT COUNT(*) AS n FROM __drizzle_migrations'
       )
-      expect(migrations[0]?.n).toBe(30)
+      expect(migrations[0]?.n).toBe(33)
       const users = await backend.sql<{ id: string; username: string }>(
         'SELECT id, username FROM users'
       )

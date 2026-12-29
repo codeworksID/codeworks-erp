@@ -23,7 +23,7 @@ use unicode_normalization::UnicodeNormalization;
 
 use crate::error::CoreError;
 use crate::host::Host;
-use crate::snapshot::{iso_millis, sha256_file, stamp_utc};
+use crate::snapshot::{iso_millis, missing_companies, sha256_file, stamp_utc, write_durable};
 
 const MAGIC: &[u8; 8] = b"CWERPBAK";
 const VERSION: u8 = 1;
@@ -65,7 +65,7 @@ fn wrong_password() -> OffsiteError {
     OffsiteError::new("WRONG_PASSWORD", "Wrong password, or the file is damaged")
 }
 
-fn failed(error: impl std::fmt::Display) -> OffsiteError {
+pub(crate) fn failed(error: impl std::fmt::Display) -> OffsiteError {
     OffsiteError::new("OFFSITE_FAILED", error.to_string())
 }
 
@@ -318,7 +318,7 @@ pub fn set_recovery_password(
     });
     let inner = serde_json::to_vec(&sealed).map_err(failed)?;
     let sealed_bytes = host.seal(&inner).map_err(failed)?;
-    fs::write(sealed_key_path(data_dir), sealed_bytes).map_err(failed)
+    write_durable(&sealed_key_path(data_dir), &sealed_bytes).map_err(failed)
 }
 
 pub fn read_sealed_key(host: &dyn Host, data_dir: &Path) -> Option<([u8; 16], [u8; 32])> {
@@ -445,15 +445,50 @@ fn snapshot_file_name(path: &Path) -> String {
         .unwrap_or_default()
 }
 
+/// Write `part`, get it onto the disk, then give it its name.
+fn write_synced(part: &Path, file: &Path, content: &[u8]) -> Result<(), OffsiteError> {
+    let written = fs::File::create(part)
+        .and_then(|mut out| {
+            io::Write::write_all(&mut out, content)?;
+            out.sync_all()
+        })
+        .and_then(|()| fs::rename(part, file));
+    written.map_err(|error| {
+        let _ = fs::remove_file(part);
+        failed(error)
+    })
+}
+
+/// Where off-site copies go and how they are locked. Holds everything the
+/// copying needs, so that it does not need the core.
+pub struct Target {
+    data_dir: PathBuf,
+    folder: PathBuf,
+    /// Salt and key; `None` until a recovery password is set on this PC.
+    key: Option<([u8; 16], [u8; 32])>,
+}
+
+impl Target {
+    pub fn new(host: &dyn Host, data_dir: &Path, folder: &Path) -> Self {
+        Self {
+            data_dir: data_dir.to_path_buf(),
+            folder: folder.to_path_buf(),
+            key: read_sealed_key(host, data_dir),
+        }
+    }
+
+    pub fn has_password(&self) -> bool {
+        self.key.is_some()
+    }
+}
+
 pub fn copy_snapshot_offsite(
-    host: &dyn Host,
-    data_dir: &Path,
-    folder: &Path,
+    target: &Target,
     snapshot_zip: &Path,
     now_secs: i64,
 ) -> Result<PathBuf, OffsiteError> {
     let at = now_secs * 1000;
-    let result = copy_snapshot_inner(host, data_dir, folder, snapshot_zip, at);
+    let result = copy_snapshot_inner(target, snapshot_zip, at);
     let record = match &result {
         Ok(file) => json!({
             "at": at,
@@ -462,18 +497,18 @@ pub fn copy_snapshot_offsite(
         }),
         Err(error) => json!({"at": at, "ok": false, "error": error.message}),
     };
-    write_last_result(data_dir, &record);
+    write_last_result(&target.data_dir, &record);
     result
 }
 
 fn copy_snapshot_inner(
-    host: &dyn Host,
-    data_dir: &Path,
-    folder: &Path,
+    target: &Target,
     snapshot_zip: &Path,
     at: i64,
 ) -> Result<PathBuf, OffsiteError> {
-    let (salt, key) = read_sealed_key(host, data_dir)
+    let folder = target.folder.as_path();
+    let (salt, key) = target
+        .key
         .ok_or_else(|| OffsiteError::new("NOT_CONFIGURED", "Set a recovery password first"))?;
     assert_writable_folder(folder)?;
     let stem = format!("CodeWorks-ERP-{}", stamp_utc(at / 1000));
@@ -493,12 +528,11 @@ fn copy_snapshot_inner(
     )
     .map_err(failed)?;
     let part = with_part(&file);
-    fs::write(&part, &encrypted).map_err(failed)?;
-    if let Err(error) = fs::rename(&part, &file) {
-        let _ = fs::remove_file(&part);
-        return Err(failed(error));
+    write_synced(&part, &file, &encrypted)?;
+    // An older copy may be the last one that holds a company this one lacks.
+    if missing_companies(snapshot_zip).is_empty() {
+        prune_copies(folder, OFFSITE_KEEP);
     }
-    prune_copies(folder, OFFSITE_KEEP);
     Ok(file)
 }
 
@@ -530,11 +564,7 @@ pub fn import_backup(
     let dest = backups_dir.join(&name);
     let decrypted = decrypt_backup(&bytes, password)?;
     let part = with_part(&dest);
-    fs::write(&part, &decrypted.plain).map_err(failed)?;
-    if let Err(error) = fs::rename(&part, &dest) {
-        let _ = fs::remove_file(&part);
-        return Err(failed(error));
-    }
+    write_synced(&part, &dest, &decrypted.plain)?;
     let digest = match sha256_file(&dest) {
         Ok(digest) => digest,
         Err(error) => {
@@ -916,8 +946,8 @@ mod tests {
         let password = "recovery-pass-123";
         set_recovery_password(&host, &data, password).expect("password");
 
-        let first =
-            copy_snapshot_offsite(&host, &data, &folder, &zip, 1_800_000_000).expect("first copy");
+        let first = copy_snapshot_offsite(&Target::new(&host, &data, &folder), &zip, 1_800_000_000)
+            .expect("first copy");
         assert_eq!(
             first.file_name().expect("name").to_string_lossy(),
             "CodeWorks-ERP-20270115-080000.erpbak"
@@ -935,7 +965,8 @@ mod tests {
         );
 
         let second =
-            copy_snapshot_offsite(&host, &data, &folder, &zip, 1_800_000_000).expect("second copy");
+            copy_snapshot_offsite(&Target::new(&host, &data, &folder), &zip, 1_800_000_000)
+                .expect("second copy");
         assert_eq!(
             second.file_name().expect("name").to_string_lossy(),
             "CodeWorks-ERP-20270115-080000-1.erpbak"
@@ -983,8 +1014,8 @@ mod tests {
         fs::write(&zip, b"zip bytes").expect("zip");
         let host = TestHost::available();
 
-        let error =
-            copy_snapshot_offsite(&host, &data, &folder, &zip, 1_800_000_000).expect_err("no key");
+        let error = copy_snapshot_offsite(&Target::new(&host, &data, &folder), &zip, 1_800_000_000)
+            .expect_err("no key");
         assert_eq!(error.code, "NOT_CONFIGURED");
         assert_eq!(error.message, "Set a recovery password first");
         assert!(!folder.exists());

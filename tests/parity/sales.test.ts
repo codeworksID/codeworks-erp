@@ -3,7 +3,7 @@
  * payments, customer receipts, open invoices, the printable invoice and
  * the IPC guard.
  *
- * Runs against the TypeScript backend (oracle) and the Rust port.
+ * Runs against the Rust core.
  * Credit notes, the customer statement, AR aging, FX and the period lock
  * across documents live in sales-corners.test.ts.
  *
@@ -14,7 +14,7 @@
  */
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { ADMIN_WINDOW, DAY, STAFF_WINDOW, signInBoth } from './fixtures'
 import { BACKENDS, T0 } from './harness'
 import { startWithHost } from './host-kit'
@@ -54,8 +54,6 @@ import {
   stockRows,
   WH,
 } from './sales-kit'
-
-vi.mock('electron', async () => (await import('./host-kit')).hostElectronMock('sales'))
 
 const GUEST_WINDOW = 3
 

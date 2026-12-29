@@ -5,7 +5,7 @@
  * validation rules, the export to `<data>/exports/`, and a Coretax
  * e-Faktur byte-for-byte regression.
  *
- * Runs against the TypeScript backend (oracle) and the Rust port. Both
+ * Runs against the Rust core. Both
  * must write byte-identical XML; every expected file below is written out
  * in full or as exact fragments.
  *
@@ -23,7 +23,7 @@
  */
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import {
   ABN_BAD,
   ABN_OK,
@@ -80,8 +80,6 @@ import {
 import { ADMIN_WINDOW, STAFF_WINDOW, signInBoth } from './fixtures'
 import { BACKENDS, T0 } from './harness'
 import { startWithHost } from './host-kit'
-
-vi.mock('electron', async () => (await import('./host-kit')).hostElectronMock('einvoice'))
 
 const NS =
   'xmlns:cac="urn:oasis:names:specification:ubl:schema:xsd:CommonAggregateComponents-2" xmlns:cbc="urn:oasis:names:specification:ubl:schema:xsd:CommonBasicComponents-2"'

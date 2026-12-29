@@ -19,6 +19,7 @@ import {
   DocumentFilters,
   EMPTY_DOCUMENT_FILTERS,
   matchesDocumentFilters,
+  OrderProgress,
 } from '@renderer/components/documents'
 import { type ReportColumn, ReportToolbar } from '@renderer/components/ReportToolbar'
 import { deriveDisplayStatus, StatusBadge, statusLabel } from '@renderer/components/StatusBadge'
@@ -74,6 +75,7 @@ interface PoRow extends Record<string, unknown> {
   currencyCode: string
   total: string
   status: string
+  progress: PurchaseOrder['progress']
 }
 
 interface BillRow extends Record<string, unknown> {
@@ -264,23 +266,28 @@ function PurchasingLists({
     setLoading(true)
     setError(null)
     try {
-      const [poRes, billRes, dnRes, supRes, apRes] = await Promise.all([
+      const [poRes, billRes, dnRes, supRes] = await Promise.all([
         window.api.listPurchaseOrders({}),
         window.api.listVendorBills({}),
         window.api.listDebitNotes({}),
         window.api.listSuppliers({}),
-        window.api.getAPAgings({}),
       ])
       setPos(poRes.purchaseOrders)
       setBills(billRes.vendorBills)
       setDebitNotes(dnRes.debitNotes)
       setSuppliers(supRes.suppliers)
-      setApAging(apRes?.aging ?? null)
-      if (typeof window.api.reportsAgingByParty === 'function') {
-        const byParty = await window.api.reportsAgingByParty({
-          kind: 'ap',
-          asOf: Math.floor(Date.now() / 1000),
-        })
+      const byParty =
+        typeof window.api.reportsAgingByParty === 'function'
+          ? await window.api.reportsAgingByParty({
+              kind: 'ap',
+              asOf: Math.floor(Date.now() / 1000),
+            })
+          : null
+      // The report has the totals as well; working them out twice takes seconds.
+      setApAging(
+        byParty?.ok ? byParty.report.totals : ((await window.api.getAPAgings({}))?.aging ?? null)
+      )
+      if (byParty) {
         setApParties(
           byParty.ok
             ? byParty.report.parties.map((p) => ({
@@ -328,6 +335,7 @@ function PurchasingLists({
         currencyCode: p.currencyCode,
         total: p.total,
         status: p.status,
+        progress: p.progress,
       })),
     [pos, supplierNameOf]
   )
@@ -447,8 +455,13 @@ function PurchasingLists({
       }),
       h.accessor('status', {
         header: t('purchasing.status'),
-        size: 140,
-        cell: (i) => <StatusBadge status={i.getValue()} raw />,
+        size: 230,
+        cell: (i) => (
+          <span className="flex items-center gap-2">
+            <StatusBadge status={i.getValue()} raw />
+            <OrderProgress side="purchase" value={i.row.original.progress} />
+          </span>
+        ),
       }),
     ]
   }, [t])

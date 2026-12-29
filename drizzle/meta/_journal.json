@@ -211,6 +211,27 @@
       "when": 1797003000000,
       "tag": "0029_multi_company",
       "breakpoints": true
+    },
+    {
+      "idx": 30,
+      "version": "6",
+      "when": 1797004000000,
+      "tag": "0030_recovery_codes",
+      "breakpoints": true
+    },
+    {
+      "idx": 31,
+      "version": "6",
+      "when": 1797005000000,
+      "tag": "0031_prices_include_tax",
+      "breakpoints": true
+    },
+    {
+      "idx": 32,
+      "version": "6",
+      "when": 1797006000000,
+      "tag": "0032_speed_indexes",
+      "breakpoints": true
     }
   ]
 }

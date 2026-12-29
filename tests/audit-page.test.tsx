@@ -15,11 +15,11 @@
 import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { ErpApi } from '../src/preload'
 import { AuthProvider } from '../src/renderer/auth/AuthContext'
 import { ToastRoot } from '../src/renderer/components/ui/toast'
 import { LocaleProvider } from '../src/renderer/i18n/LocaleProvider'
 import { RouteProvider, RouteView } from '../src/renderer/router'
+import type { ErpApi } from '../src/shared/erp-api'
 
 const ADMIN_USER = { id: 'admin-1', username: 'root', role: 'admin' as const }
 const STAFF_USER = { id: 'staff-1', username: 'staff', role: 'user' as const }

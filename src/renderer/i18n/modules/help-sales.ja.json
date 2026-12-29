@@ -64,7 +64,7 @@
   "help.invoiceDetail.draft.title": "下書きの請求書",
   "help.invoiceDetail.draft.s1": "下書きはまだ帳簿に反映されていません。編集をクリックして変更できます。",
   "help.invoiceDetail.draft.s2": "内容が正しければ転記をクリックします。売掛金が計上され、在庫が減ります。転記済みの請求書は編集できません。",
-  "help.invoiceDetail.draft.s3": "不要になった場合は削除をクリックします。削除できるのは下書きのみで、ごみ箱に移動します。",
+  "help.invoiceDetail.draft.s3": "不要になった場合は削除をクリックします。削除できるのは下書きのみで、ゴミ箱に移動します。",
   "help.invoiceDetail.pay.title": "入金を受ける",
   "help.invoiceDetail.pay.s1": "入金を受けるをクリックします。金額と支払日を入力し、入金先口座を現金か銀行から選びます。",
   "help.invoiceDetail.pay.s2": "方法と、振込番号などの参照番号を入力して、支払を保存をクリックします。",

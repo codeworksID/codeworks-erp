@@ -1,7 +1,8 @@
 {
-  "trash.title": "Kürzlich gelöscht",
-  "trash.pageTitle": "Kürzlich gelöscht",
+  "trash.title": "Papierkorb",
+  "trash.pageTitle": "Papierkorb",
   "trash.pageSubtitle": "Gelöschte Datensätze bleiben hier, damit ein Administrator sie wiederherstellen kann.",
+  "trash.olderLeftOut": "Ältere Löschungen werden hier nicht angezeigt. Im Prüfprotokoll stehen alle.",
   "trash.refresh": "Aktualisieren",
   "trash.column.module": "Modul",
   "trash.column.code": "Code / Nummer",
@@ -44,7 +45,6 @@
   "login.feature.stock.title": "Bestand in Echtzeit",
   "login.feature.stock.body": "Bestand in mehreren Lagern zum gleitenden Durchschnitt, mit Inventur und Umlagerung.",
   "login.forgotTitle": "Passwort vergessen?",
-  "login.forgotBody": "Bitten Sie Ihren Administrator, es unter Einstellungen › Benutzer zurückzusetzen.",
   "login.devAccounts": "Entwicklungskonten:",
   "login.devAdmin": "Admin:",
   "login.devStaff": "Mitarbeiter:",

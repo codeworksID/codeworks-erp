@@ -1,5 +1,4 @@
 import { describe, expect, it } from 'vitest'
-import { settingRuleFor } from '../src/main/settings/allowlist'
 import {
   DEFAULT_TEMPLATE_CONFIG,
   type InvoiceTemplateConfig,
@@ -292,16 +291,14 @@ describe('Template injection hardening', () => {
   })
 })
 
-describe('settings allow-list entry for doc_template_config', () => {
-  it('is admin-only and validates with the shared schema', () => {
-    const rule = settingRuleFor('doc_template_config')
-    expect(rule?.role).toBe('admin')
-    expect(rule?.validate?.(JSON.stringify(DEFAULT_TEMPLATE_CONFIG))).toBeNull()
+describe('the shared schema for doc_template_config', () => {
+  it('accepts the default design and refuses markup in a colour', () => {
+    expect(validateDocTemplateConfigJson(JSON.stringify(DEFAULT_TEMPLATE_CONFIG))).toBeNull()
     const evil = {
       ...DEFAULT_TEMPLATE_CONFIG,
       styling: { ...DEFAULT_TEMPLATE_CONFIG.styling, primaryColor: '#000;}</style><script>' },
     }
-    expect(rule?.validate?.(JSON.stringify(evil))).not.toBeNull()
+    expect(validateDocTemplateConfigJson(JSON.stringify(evil))).not.toBeNull()
   })
 
   it('accepts a config carrying a ~300KB logo (larger than the old 256KB cap)', () => {
@@ -312,7 +309,7 @@ describe('settings allow-list entry for doc_template_config', () => {
         logoUrl: `data:image/jpeg;base64,${'A'.repeat(400_000)}`,
       },
     }
-    expect(settingRuleFor('doc_template_config')?.validate?.(JSON.stringify(cfg))).toBeNull()
+    expect(validateDocTemplateConfigJson(JSON.stringify(cfg))).toBeNull()
   })
 })
 

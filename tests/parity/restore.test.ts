@@ -2,9 +2,9 @@
  * Parity — restore (restore:request / listPending / lastResult) and the
  * start-up restore that runs before the database opens.
  *
- * Runs against the TypeScript backend (oracle) and the Rust port, each on
- * its own temporary data folder (see backup-env.ts). The TypeScript start-up
- * order is replayed by `boot()` exactly as src/main/index.ts runs it.
+ * Runs against the Rust core, each on
+ * its own temporary data folder (see backup-env.ts). `boot()`
+ * runs the real start-up order.
  *
  * Covered:
  *   - the request writes restore-pending.json (key order, pinned digest,
@@ -13,18 +13,19 @@
  *     hidden names and over-long names are refused; a missing file or a
  *     folder is "snapshot not found"; nothing is written on refusal;
  *   - the next start swaps the database in, keeps the old one as
- *     erp.db.bak-pre-restore, removes the marker, reports success and
- *     audits the restore in the RESTORED database;
+ *     erp.db.bak-pre-restore-<stamp>, removes the marker, reports success
+ *     and audits the restore in the RESTORED database;
  *   - every refusal reason (sha256_mismatch, corrupt_snapshot,
  *     not_erp_snapshot, snapshot_newer_than_app) leaves the database
- *     untouched and the marker in place;
+ *     untouched, uses the request up and is reported;
  *   - a marker pointing outside the backups folder, or a damaged marker,
- *     is ignored at start-up;
+ *     is refused at start-up the same way;
  *   - a snapshot made by one app restores in the other.
  */
-import { copyFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs'
+import { createHash } from 'node:crypto'
+import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import {
   type BackupEnv,
   boot,
@@ -38,9 +39,7 @@ import {
   writeZip,
 } from './backup-env'
 import { ADMIN_WINDOW, STAFF_WINDOW, signInBoth } from './fixtures'
-import { BACKENDS, type Backend, login, ROOT, rustBackend, T0, tsBackend } from './harness'
-
-vi.mock('electron', async () => (await import('./backup-env')).backupElectronMock)
+import { BACKENDS, type Backend, login, ROOT, rustBackend, T0 } from './harness'
 
 const MARKER = 'restore-pending.json'
 
@@ -52,6 +51,11 @@ async function createNow(backend: Backend): Promise<{ path: string; sha256: stri
 
 function baseName(path: string): string {
   return path.split(/[\\/]/).pop() as string
+}
+
+/** The main database set aside by a restore; every restore has its own name. */
+function keptDatabases(env: BackupEnv): string[] {
+  return names(env.dataDir).filter((n) => /^erp\.db\.bak-pre-restore-\d{8}-\d{6}(-\d+)?$/.test(n))
 }
 
 async function setProbe(backend: Backend, value: string): Promise<void> {
@@ -103,6 +107,8 @@ describe.each(BACKENDS)('restore ($name backend)', (backend) => {
         ADMIN_WINDOW
       )
       expect(res).toEqual({ ok: true })
+      // The books as they are now are saved first.
+      expect(names(env.backupsDir)).toContain('erp-20270115-080000-manual-1.zip')
 
       const text = readFileSync(join(env.dataDir, MARKER), 'utf8')
       const marker = JSON.parse(text) as Record<string, unknown>
@@ -131,7 +137,7 @@ describe.each(BACKENDS)('restore ($name backend)', (backend) => {
           after_json: JSON.stringify({ snapshotPath: snap.path }),
         },
       ])
-      if (backend.name === 'rust') expect(await restartRequests()).toBe(1)
+      expect(await restartRequests()).toBe(1)
     })
 
     it('omits the digest when the snapshot has no sidecar', async () => {
@@ -179,7 +185,7 @@ describe.each(BACKENDS)('restore ($name backend)', (backend) => {
       expect(
         await backend.sql("SELECT COUNT(*) AS n FROM audit_log WHERE action = 'restore_db'")
       ).toEqual([{ n: 0 }])
-      if (backend.name === 'rust') expect(await restartRequests()).toBe(0)
+      expect(await restartRequests()).toBe(0)
     })
 
     it('validates the payload before touching files', async () => {
@@ -220,13 +226,13 @@ describe.each(BACKENDS)('restore ($name backend)', (backend) => {
         lastRestore: null,
       })
 
-      // Wall-clock time: the TypeScript test clock is frozen at T0 until the reboot.
+      // Wall-clock time: the test clock is frozen at T0 until the reboot.
       const before = Math.floor(performance.timeOrigin + performance.now()) - 1000
       await reboot(backend, env)
 
       expect(await probe(backend)).toBe('in-snapshot')
       expect(existsSync(join(env.dataDir, MARKER))).toBe(false)
-      expect(existsSync(join(env.dataDir, 'erp.db.bak-pre-restore'))).toBe(true)
+      expect(keptDatabases(env)).toHaveLength(1)
       expect(await backend.invoke('restore:listPending', {}, ADMIN_WINDOW)).toEqual({
         ok: true,
         pending: false,
@@ -279,10 +285,11 @@ describe.each(BACKENDS)('restore ($name backend)', (backend) => {
       })
       await reboot(backend, env)
       expect(await probe(backend)).toBe('live')
-      expect(existsSync(join(env.dataDir, 'erp.db.bak-pre-restore'))).toBe(false)
+      expect(keptDatabases(env)).toEqual([])
+      // One try per request: it must not run days later over new work.
       expect(await backend.invoke('restore:listPending', {}, ADMIN_WINDOW)).toEqual({
         ok: true,
-        pending: true,
+        pending: false,
       })
       const last = await backend.invoke('restore:lastResult', {}, ADMIN_WINDOW)
       const lastRestore = last.lastRestore as Record<string, unknown>
@@ -357,7 +364,13 @@ describe.each(BACKENDS)('restore ($name backend)', (backend) => {
       await refuse('newer.zip', 'snapshot_newer_than_app')
     })
 
-    it('ignores a marker that points outside the backups folder', async () => {
+    async function expectInvalidRequest(): Promise<void> {
+      expect(existsSync(join(env.dataDir, MARKER))).toBe(false)
+      const last = await backend.invoke('restore:lastResult', {}, ADMIN_WINDOW)
+      expect(last.lastRestore).toMatchObject({ success: false, reason: 'invalid_request' })
+    }
+
+    it('refuses a marker that points outside the backups folder', async () => {
       const snap = await createNow(backend)
       const outsideZip = join(env.outside, baseName(snap.path))
       copyFileSync(snap.path, outsideZip)
@@ -368,74 +381,65 @@ describe.each(BACKENDS)('restore ($name backend)', (backend) => {
       )
       await reboot(backend, env)
       expect(await probe(backend)).toBe('live')
-      expect(existsSync(join(env.dataDir, MARKER))).toBe(true)
-      expect(await backend.invoke('restore:lastResult', {}, ADMIN_WINDOW)).toEqual({
-        ok: true,
-        lastRestore: null,
-      })
+      await expectInvalidRequest()
     })
 
-    it('ignores a damaged marker', async () => {
+    it('refuses a damaged marker', async () => {
       await setProbe(backend, 'live')
       writeFileSync(join(env.dataDir, MARKER), '{ not json')
       await reboot(backend, env)
       expect(await probe(backend)).toBe('live')
-      expect(await backend.invoke('restore:listPending', {}, ADMIN_WINDOW)).toEqual({
-        ok: true,
-        pending: false,
-      })
-      expect(await backend.invoke('restore:lastResult', {}, ADMIN_WINDOW)).toEqual({
-        ok: true,
-        lastRestore: null,
-      })
+      await expectInvalidRequest()
     })
   })
 })
 
-describe('snapshots move between the two apps', () => {
-  // The two backends hash passwords with different peppers, so the restored
-  // database is checked with SQL and the result file instead of signing in.
-  const pairs: Array<[Backend['name'], Backend['name']]> = [
-    ['ts', 'rust'],
-    ['rust', 'ts'],
-  ]
-  const byName = { ts: tsBackend, rust: rustBackend }
+describe('snapshots move between installs', () => {
+  // Signing in afterwards is covered in crates/erp-core/src/restore/tests_other_pc.rs.
+  it.each(['this app', 'the Electron app'] as const)(
+    'a snapshot made by %s restores on another install',
+    async (madeBy) => {
+      const backend = rustBackend
+      const a = makeEnv()
+      const b = makeEnv()
+      try {
+        let source = join('tests', 'parity', 'golden', 'electron-snapshot.zip')
+        let expected = 'made-by-electron'
+        if (madeBy === 'this app') {
+          expected = 'made-by-rust'
+          await boot(backend, a)
+          await backend.setNow(T0)
+          await signInBoth(backend)
+          await setProbe(backend, expected)
+          source = (await createNow(backend)).path
+          await shutDown(backend)
+        }
 
-  it.each(pairs)('a %s snapshot restores in the %s app', async (fromName, toName) => {
-    const from = byName[fromName]
-    const to = byName[toName]
-    const a = makeEnv()
-    const b = makeEnv()
-    try {
-      await boot(from, a)
-      await from.setNow(T0)
-      await signInBoth(from)
-      await setProbe(from, `made-by-${from.name}`)
-      const snap = await createNow(from)
-      await shutDown(from)
-
-      await boot(to, b)
-      await signInBoth(to)
-      await setProbe(to, 'live')
-      const { mkdirSync } = await import('node:fs')
-      mkdirSync(b.backupsDir, { recursive: true })
-      const name = baseName(snap.path)
-      copyFileSync(snap.path, join(b.backupsDir, name))
-      copyFileSync(`${snap.path}.sha256`, join(b.backupsDir, `${name}.sha256`))
-      expect(await to.invoke('restore:request', { snapshotName: name }, ADMIN_WINDOW)).toEqual({
-        ok: true,
-      })
-      await shutDown(to)
-      await boot(to, b)
-      expect(await probe(to)).toBe(`made-by-${from.name}`)
-      const last = JSON.parse(readFileSync(join(b.dataDir, 'restore-last-result.json'), 'utf8'))
-      expect(last.success).toBe(true)
-      expect(names(b.dataDir)).toContain('erp.db.bak-pre-restore')
-    } finally {
-      await shutDown(to)
-      await shutDown(from)
-      dropEnv(a)
-      dropEnv(b)
+        await boot(backend, b)
+        await signInBoth(backend)
+        await setProbe(backend, 'live')
+        mkdirSync(b.backupsDir, { recursive: true })
+        const name = 'erp-20270115-080000-manual.zip'
+        copyFileSync(source, join(b.backupsDir, name))
+        const digest = createHash('sha256').update(readFileSync(source)).digest('hex')
+        writeFileSync(join(b.backupsDir, `${name}.sha256`), `${digest}\n`)
+        expect(
+          await backend.invoke('restore:request', { snapshotName: name }, ADMIN_WINDOW)
+        ).toEqual({ ok: true })
+        await shutDown(backend)
+        await boot(backend, b)
+        expect(await probe(backend)).toBe(expected)
+        const last = JSON.parse(readFileSync(join(b.dataDir, 'restore-last-result.json'), 'utf8'))
+        expect(last.success).toBe(true)
+        // A backup of an older version has no password secret: whoever asked signs in.
+        expect(last.signInAs).toBe(madeBy === 'this app' ? undefined : ROOT.username)
+        if (madeBy !== 'this app') await login(backend, ROOT, ADMIN_WINDOW)
+        expect(keptDatabases(b)).toHaveLength(1)
+      } finally {
+        await shutDown(backend)
+        dropEnv(a)
+        dropEnv(b)
+      }
     }
-  })
+  )
 })

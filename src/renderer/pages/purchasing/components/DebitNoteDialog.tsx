@@ -13,6 +13,7 @@ import {
   findTaxCode,
   TaxCodePicker,
   taxCodesForSide,
+  useDocumentAmounts,
   useTaxCodes,
 } from '@renderer/components/documents'
 import { Button } from '@renderer/components/ui/button'
@@ -67,7 +68,6 @@ export function DebitNoteDialog({
   const [qty, setQty] = useState<Record<string, string>>({})
   const [restock, setRestock] = useState<Record<string, boolean>>({})
   const [taxCodeByItem, setTaxCodeByItem] = useState<Record<string, string>>({})
-  const [pricesIncludeTax, setPricesIncludeTax] = useState(false)
   const [reason, setReason] = useState('')
   const [date, setDate] = useState(todayInput())
   const [loading, setLoading] = useState(false)
@@ -81,7 +81,6 @@ export function DebitNoteDialog({
     setQty({})
     setRestock({})
     setTaxCodeByItem({})
-    setPricesIncludeTax(false)
     setReason('')
     setDate(todayInput())
   }, [open, bill?.id])
@@ -108,7 +107,8 @@ export function DebitNoteDialog({
         const serverCodes: Record<string, string> = {}
         for (const l of res.lines) {
           const maybe = l as { taxCodeId?: unknown }
-          if (typeof maybe.taxCodeId === 'string') serverCodes[l.itemId] = maybe.taxCodeId
+          // A bill line without a code stays without one: no default here.
+          serverCodes[l.itemId] = typeof maybe.taxCodeId === 'string' ? maybe.taxCodeId : ''
         }
         setTaxCodeByItem(serverCodes)
       })
@@ -128,6 +128,8 @@ export function DebitNoteDialog({
     [bill, selectableBills, billId]
   )
   const currency = selectedBill?.currencyCode ?? baseCurrency()
+  // The return uses the bill's own prices, so it reads them like the bill.
+  const pricesIncludeTax = selectedBill?.pricesIncludeTax === true
   const { taxCodes, defaults: taxDefaults } = useTaxCodes()
   const sideCodes = taxCodesForSide(taxCodes, 'purchase')
   const defaultPurchaseTaxCodeId = defaultTaxCodeIdForSide(taxCodes, taxDefaults, 'purchase')
@@ -155,13 +157,21 @@ export function DebitNoteDialog({
     return DECIMAL_RE.test(raw) && new Decimal(raw).gt(0)
   })
 
-  let totalDecimal = new Decimal(0)
-  for (const l of chosen) {
-    const sub = toDecimalSafe(qty[l.itemId]).times(toDecimalSafe(l.unitCost))
-    const rate = effectiveCode(l.itemId, l.taxRate).rate
-    totalDecimal = totalDecimal.plus(sub).plus(sub.times(toDecimalSafe(rate)).dividedBy(100))
-  }
-  const total = totalDecimal.toFixed(4)
+  const { total } = useDocumentAmounts(
+    chosen.map((l) => {
+      const code = effectiveCode(l.itemId, l.taxRate)
+      return {
+        key: l.itemId,
+        itemId: l.itemId,
+        description: '',
+        qty: qty[l.itemId] ?? '',
+        unitPrice: l.unitCost,
+        taxRate: code.rate,
+        taxCodeId: code.id,
+      }
+    }),
+    { side: 'purchase', currency, pricesIncludeTax }
+  )
 
   const blockReason = !billId
     ? t('purchasing.dn.pickBill')
@@ -181,7 +191,7 @@ export function DebitNoteDialog({
         billId,
         ...(reason.trim() ? { reason: reason.trim() } : {}),
         ...(issuedAtUtc !== null ? { issuedAtUtc } : {}),
-        ...(pricesIncludeTax ? { pricesIncludeTax: true } : {}),
+        pricesIncludeTax,
         lines: chosen.map((l) => {
           const code = effectiveCode(l.itemId, l.taxRate)
           return {
@@ -403,10 +413,12 @@ export function DebitNoteDialog({
               role="switch"
               aria-checked={pricesIncludeTax}
               checked={pricesIncludeTax}
-              onChange={(e) => setPricesIncludeTax(e.target.checked)}
+              readOnly
+              disabled
               data-testid="purchasing-dn-prices-include-tax"
             />
             {t('documents.pricesIncludeTax')}
+            <span className="text-xs text-muted-foreground">{t('purchasing.dn.taxFromBill')}</span>
           </label>
 
           <DialogFooter className="items-center gap-2">

@@ -80,6 +80,8 @@
   "hr.err.ATTENDANCE_NOT_FOUND": "Ce jour a déjà été supprimé.",
   "nav.leave": "Congés",
   "nav.expenses": "Notes de frais",
+  "payroll.postAsk.title": "Payer et comptabiliser la paie {period} ?",
+  "payroll.postAsk.body": "{amount} sera payé depuis {account}. L’écriture est datée du {date}, dernier jour de ce mois.",
   "hr.tab.approvals": "Approbations",
   "hr.field.year": "Année",
   "hr.field.status": "Statut",

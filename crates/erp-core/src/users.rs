@@ -501,6 +501,8 @@ fn reset_password(
     }
     if revoke {
         revoke_sessions(&transaction, id, now)?;
+        // Their recovery code goes too: whoever held it must not get back in.
+        transaction.execute("DELETE FROM recovery_codes WHERE user_id = ?", params![id])?;
     }
     audit::write(
         &transaction,

@@ -5,9 +5,9 @@
  */
 import { act, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { ErpApi } from '../src/preload'
 import { AuthProvider, useAuth } from '../src/renderer/auth/AuthContext'
 import { LocaleProvider } from '../src/renderer/i18n/LocaleProvider'
+import type { ErpApi } from '../src/shared/erp-api'
 
 const USER = { id: 'u1', username: 'owner', role: 'admin' as const }
 

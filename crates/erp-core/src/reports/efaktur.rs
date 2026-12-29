@@ -4,8 +4,6 @@
 //! 1000 fakturs) and audits the export as `efaktur_export`. Amounts are 2-dp
 //! half-up; the check order is the TypeScript one.
 
-use std::fs;
-
 use rusqlite::{params, Connection};
 use rust_decimal::{Decimal, RoundingStrategy};
 use serde_json::{json, Value};
@@ -14,6 +12,7 @@ use super::xml::{el, text};
 use super::ReportError;
 use crate::audit::{self, Entry};
 use crate::dispatch::Core;
+use crate::files::save_export;
 use crate::guard;
 use crate::jsfmt::{decimal_to_string, js_trim, parse_decimal, to_fixed};
 use crate::localtime::local_date_string;
@@ -703,12 +702,7 @@ fn export_result(
     }
     let mut paths: Vec<String> = Vec::new();
     if !built.files.is_empty() {
-        let Some(dir) = core.exports_dir() else {
-            return Err(ReportError::Internal(
-                "the data folder is not configured".to_string(),
-            ));
-        };
-        fs::create_dir_all(&dir).map_err(|error| ReportError::Internal(error.to_string()))?;
+        let (downloads, exports) = (core.host.downloads_dir(), core.exports_dir());
         let stem = format!(
             "efaktur-coretax-{}-{}-{}",
             local_date_string(from).replace('-', ""),
@@ -721,8 +715,13 @@ fn export_result(
             } else {
                 format!("{stem}.xml")
             };
-            let path = dir.join(name);
-            fs::write(&path, xml).map_err(|error| ReportError::Internal(error.to_string()))?;
+            let path = save_export(
+                downloads.as_deref(),
+                exports.as_deref(),
+                &name,
+                xml.as_ref(),
+            )
+            .map_err(|error| ReportError::Internal(error.to_string()))?;
             paths.push(path.to_string_lossy().to_string());
         }
         let first_path = paths.first().cloned().unwrap_or_default();

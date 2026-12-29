@@ -453,7 +453,7 @@ fn resolve_charges(
             }
             let line_total = dec(&row.line_total)?;
             let base = accounting::line_to_base(
-                conn,
+                &crate::region::base_currency(conn),
                 &line_total,
                 &row.currency_code,
                 &row.fx_rate_locked,

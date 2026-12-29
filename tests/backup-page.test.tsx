@@ -17,11 +17,11 @@
 import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import type { ErpApi } from '../src/preload'
 import { ToastRoot } from '../src/renderer/components/ui/toast'
 import { LocaleProvider } from '../src/renderer/i18n/LocaleProvider'
 import { BackupPage } from '../src/renderer/pages/backup/BackupPage'
 import { RouteProvider } from '../src/renderer/router'
+import type { ErpApi } from '../src/shared/erp-api'
 import type { SnapshotMeta } from '../src/shared/ipc'
 
 interface FakeApiOverrides {
@@ -104,6 +104,39 @@ describe('BackupPage — manual backup (todo 27a)', () => {
     await waitFor(() => {
       expect(screen.getByText(/erp-20260905-030000\.zip/)).toBeInTheDocument()
     })
+  })
+
+  it('keeps warning while the latest backup lacks a company, and marks that backup', async () => {
+    mountPage({
+      locale: 'en',
+      api: buildFakeApi({
+        listBackups: vi.fn(async () => ({
+          ok: true as const,
+          snapshots: [{ ...sampleSnapshot, missing: ['Beta'] }],
+          problem: { at: sampleSnapshot.createdAt, missing: ['Beta'] },
+        })),
+      }),
+    })
+    expect((await screen.findByTestId('backup-problem')).textContent).toMatch(
+      /Not in the latest backup: Beta/
+    )
+    expect(screen.getByTestId('backup-missing-1').textContent).toBe('Without Beta')
+  })
+
+  it('shows that the nightly backup failed, in words', async () => {
+    mountPage({
+      locale: 'en',
+      api: buildFakeApi({
+        listBackups: vi.fn(async () => ({
+          ok: true as const,
+          snapshots: [],
+          problem: { at: sampleSnapshot.createdAt, reason: 'disk_full' },
+        })),
+      }),
+    })
+    const banner = await screen.findByTestId('backup-problem')
+    expect(banner.textContent).toMatch(/No backup was made on/)
+    expect(banner.textContent).toMatch(/The disk is full/)
   })
 
   it('a failed backup:createNow shows an error toast', async () => {

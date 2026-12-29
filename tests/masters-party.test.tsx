@@ -7,12 +7,16 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import userEvent from '@testing-library/user-event'
 import type { ReactNode } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { ConfirmHost } from '../src/renderer/components/ui/confirm-host'
 import { ToastRoot } from '../src/renderer/components/ui/toast'
 import { LocaleProvider } from '../src/renderer/i18n/LocaleProvider'
 import { CustomerDetailPage } from '../src/renderer/pages/masters/CustomerDetailPage'
 import { CustomersPage } from '../src/renderer/pages/masters/Customers'
-import { buildPartyPayload } from '../src/renderer/pages/masters/PartyFormDialog'
-import { PartyPaymentDialog } from '../src/renderer/pages/masters/PartyPaymentDialog'
+import { buildPartyPayload, PartyFormDialog } from '../src/renderer/pages/masters/PartyFormDialog'
+import {
+  PartyPaymentDialog,
+  paymentDateToEpoch,
+} from '../src/renderer/pages/masters/PartyPaymentDialog'
 import { PartyStatementView } from '../src/renderer/pages/masters/PartyStatement'
 import {
   aggregateBalances,
@@ -261,7 +265,43 @@ describe('CustomersPage — list', () => {
   })
 })
 
+describe('PartyFormDialog', () => {
+  it('is clean again after Save & new, and points out an NPWP of the wrong length', async () => {
+    setApi({
+      saveCustomer: vi.fn(async () => ({ ok: true, customer })),
+      getSettings: vi.fn(async () => ({ ok: true, settings: [] })),
+      call: vi.fn(async () => ({ ok: false, code: 'X', message: 'x' })),
+    })
+    const onOpenChange = vi.fn()
+    wrap(
+      <>
+        <PartyFormDialog kind="customer" open onOpenChange={onOpenChange} />
+        <ConfirmHost />
+      </>
+    )
+    const taxId = screen.getByTestId('customer-taxid-input')
+    await userEvent.type(taxId, '01.234')
+    expect(screen.getByTestId('npwp-warning')).toHaveTextContent('15 or 16 digits')
+    await userEvent.type(taxId, '.567.8-901.000')
+    expect(screen.queryByTestId('npwp-warning')).toBeNull()
+
+    const name = screen.getByTestId('customer-name-input')
+    await userEvent.type(name, 'PT Maju Jaya')
+    await userEvent.click(screen.getByTestId('customer-save-new'))
+    await waitFor(() => expect(name).toHaveValue(''))
+    // The first Escape takes the "saved" message away.
+    await userEvent.keyboard('{Escape}{Escape}')
+    expect(screen.queryByTestId('confirm-action')).toBeNull()
+    expect(onOpenChange).toHaveBeenCalledWith(false)
+  })
+})
+
 describe('PartyPaymentDialog', () => {
+  it('dates a payment on another day at the start of that day', () => {
+    expect(paymentDateToEpoch('2026-10-05', NOW)).toBe(day(2026, 10, 5))
+    expect(paymentDateToEpoch('2026-10-12', NOW)).toBe(NOW.getTime() / 1000)
+  })
+
   it('defaults to the open total, auto-allocates oldest first and submits the allocations', async () => {
     const recordCustomerReceipt = vi.fn(async () => ({ ok: true, payments: [], invoices: [] }))
     setApi({

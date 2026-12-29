@@ -2,7 +2,7 @@
  * Parity — generic payroll (design D7) and the region switch that turns it
  * on (D2 `region:apply`).
  *
- * Runs against the TypeScript backend (oracle) and the Rust port.
+ * Runs against the Rust core.
  *
  * Covered here:
  *   - payroll:getScheme: the default scheme, mode 'ID' with no region and
@@ -21,7 +21,7 @@
  * currency's decimals (GBP: 2, IDR: 0); the Indonesian-only fields of a
  * generic line are the literal '0'.
  */
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { ADMIN_WINDOW, STAFF_WINDOW, signInBoth } from './fixtures'
 import { BACKENDS, type Envelope, T0 } from './harness'
 import { startWithHost } from './host-kit'
@@ -39,8 +39,6 @@ import {
   snapshot,
   type Totals,
 } from './payroll-kit'
-
-vi.mock('electron', async () => (await import('./host-kit')).hostElectronMock('payroll-generic'))
 
 const LABEL = 'payroll-generic'
 const PE_JAN = periodEnd(2027, 1)
@@ -278,6 +276,40 @@ describe.each(BACKENDS)('payroll generic ($name backend)', (backend) => {
   function invalid(message: string): Envelope {
     return { ok: false, code: 'SCHEME_INVALID', message }
   }
+
+  // ── first and last day, in every time zone ───────────────────────────────
+
+  it.each(['America/Los_Angeles', 'Pacific/Auckland', 'Asia/Tokyo'])(
+    'counts the chosen first and last day in %s',
+    async (timezone) => {
+      const res = await call('region:apply', { ...GB_REGION, timezone })
+      expect(res.ok, JSON.stringify(res)).toBe(true)
+      // The staff form stores 05:00 UTC of the chosen day.
+      const day = (month: number, date: number) => Date.UTC(2027, month - 1, date, 5) / 1000
+      const hire = (name: string, dates: Record<string, number>) =>
+        createEmployee({ name, ptkpStatus: 'TK/0', baseSalary: '3100', ...dates })
+      await hire('Starts 1 March', { joinDate: day(3, 1) })
+      await hire('Starts 2 March', { joinDate: day(3, 2) })
+      await hire('Starts 1 April', { joinDate: day(4, 1) })
+      await hire('Leaves 28 February', { endDate: day(2, 28) })
+      await hire('Leaves 31 March', { endDate: day(3, 31) })
+      await hire('Leaves 1 April', { endDate: day(4, 1) })
+      const view = async (period: string) =>
+        (await createRun(period)).lines.map((l) => [l.employeeName, l.prorateDays])
+      expect(await view('2027-03')).toEqual([
+        ['Starts 1 March', null],
+        ['Starts 2 March', 30],
+        ['Leaves 31 March', null],
+        ['Leaves 1 April', null],
+      ])
+      expect(await view('2027-04')).toEqual([
+        ['Starts 1 March', null],
+        ['Starts 2 March', null],
+        ['Starts 1 April', null],
+        ['Leaves 1 April', 1],
+      ])
+    }
+  )
 
   // ── getScheme / setScheme ───────────────────────────────────────────────
 

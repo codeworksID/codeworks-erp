@@ -1,7 +1,7 @@
 /**
  * Parity — work orders (plan manufacturing).
  *
- * Covered, on both backends:
+ * Covered:
  *   - workOrders:create snapshots the active BOM (requirements rounded to
  *     4 dp, labour and overhead per unit), takes a WO number, audits;
  *   - workOrders:update (qty re-snapshots, explicit materials, refusals),
@@ -21,7 +21,7 @@
  *   - notifications:list workOrdersOverdue right after expiringLots;
  *   - payload validation.
  */
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { STAFF_WINDOW, signInBoth } from './fixtures'
 import { BACKENDS, type Envelope, T0 } from './harness'
 import {
@@ -59,8 +59,6 @@ import {
   WH,
   WH2,
 } from './stock-kit'
-
-vi.mock('electron', async () => (await import('./electron-mock')).electronMock)
 
 describe.each(BACKENDS)('work orders ($name backend)', (backend) => {
   let rootId = ''

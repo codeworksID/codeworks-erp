@@ -2,7 +2,7 @@
  * Parity — backups and restores of an install with several companies
  * (plan multi-company, 6a, D8).
  *
- * Runs against the TypeScript backend (oracle) and the Rust port, on real
+ * Runs against the Rust core, on real
  * files (see backup-env.ts).
  *
  * Covered:
@@ -18,12 +18,14 @@
  *     digest) is refused and nothing is swapped;
  *   - a company whose file is missing is unavailable: its sessions answer
  *     COMPANY_NOT_FOUND, a new sign-in falls back to another company, and a
- *     snapshot refuses with backup_company_unavailable.
+ *     snapshot saves the others, names the missing one and says so in the
+ *     list and the notifications until a complete backup is made.
  */
 import { createHash } from 'node:crypto'
 import { existsSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { DatabaseSync } from 'node:sqlite'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import {
   type BackupEnv,
   boot,
@@ -38,9 +40,9 @@ import { ADMIN_WINDOW, STAFF_WINDOW, signInBoth } from './fixtures'
 import { BACKENDS, login, ROOT, STAFF, T0 } from './harness'
 import { US } from './region-kit'
 
-vi.mock('electron', async () => (await import('./backup-env')).backupElectronMock)
-
 const STAMP = '20270115-080000'
+/** Company 2's file from before a restore; every restore has its own name. */
+const KEPT_COMPANY_2 = /^company-2\.db\.bak-pre-restore-\d{8}-\d{6}$/
 
 function sha256(bytes: Buffer): string {
   return createHash('sha256').update(bytes).digest('hex')
@@ -60,8 +62,7 @@ function baseName(path: string): string {
 async function readRows<T>(dbBytes: Buffer, env: BackupEnv, sql: string): Promise<T[]> {
   const file = join(env.outside, `probe-${Math.random().toString(36).slice(2)}.db`)
   writeFileSync(file, dbBytes)
-  const Database = (await import('better-sqlite3')).default
-  const db = new Database(file, { readonly: true })
+  const db = new DatabaseSync(file, { readOnly: true })
   try {
     return db.prepare(sql).all() as T[]
   } finally {
@@ -133,6 +134,7 @@ describe.each(BACKENDS)('multi-company backups ($name backend)', (backend) => {
       'erp.db',
       'manifest.json',
       'companies/company-2.db',
+      'auth-pepper.txt',
     ])
     const homeDb = entries[0]?.data as Buffer
     const companyDb = entries[2]?.data as Buffer
@@ -146,6 +148,7 @@ describe.each(BACKENDS)('multi-company backups ($name backend)', (backend) => {
       'dbSha256',
       'dbSizeBytes',
       'encrypted',
+      'pepper',
       'companies',
     ])
     expect(manifest.dbSha256).toBe(sha256(homeDb))
@@ -188,10 +191,8 @@ describe.each(BACKENDS)('multi-company backups ($name backend)', (backend) => {
     await reboot()
     // The sign-in lands in company 2 (used last).
     expect(await customerNames()).toEqual(['Keep'])
-    expect(companyFiles(env)).toEqual(
-      expect.arrayContaining(['company-2.db', 'company-2.db.bak-pre-restore'])
-    )
-    expect(existsSync(join(env.dataDir, 'erp.db.bak-pre-restore'))).toBe(true)
+    expect(companyFiles(env)).toEqual(['company-2.db', expect.stringMatching(KEPT_COMPANY_2)])
+    expect(names(env.dataDir).some((n) => n.startsWith('erp.db.bak-pre-restore-'))).toBe(true)
   })
 
   it('restores a snapshot from before company 2 existed: company 1 only, company 2 kept aside', async () => {
@@ -203,7 +204,7 @@ describe.each(BACKENDS)('multi-company backups ($name backend)', (backend) => {
     await reboot()
     const list = await call('companies:list', {})
     expect((list.companies as Array<{ id: number }>).map((c) => c.id)).toEqual([1])
-    expect(companyFiles(env)).toEqual(['company-2.db.bak-pre-restore'])
+    expect(companyFiles(env)).toEqual([expect.stringMatching(KEPT_COMPANY_2)])
   })
 
   async function tamperedArchive(
@@ -231,7 +232,7 @@ describe.each(BACKENDS)('multi-company backups ($name backend)', (backend) => {
     expect((last.lastRestore as { reason: string }).reason).toBe(reason)
     // Nothing was swapped: company 2 still holds its own data, no file was moved aside.
     expect(companyFiles(env)).toEqual(['company-2.db'])
-    expect(existsSync(join(env.dataDir, 'erp.db.bak-pre-restore'))).toBe(false)
+    expect(names(env.dataDir).some((n) => n.includes('bak-pre-restore'))).toBe(false)
     expect(existsSync(join(env.dataDir, 'x.db'))).toBe(false)
     await call('companies:switch', { companyId: 2 })
     expect(await customerNames()).toEqual(['Beta Customer'])
@@ -288,12 +289,28 @@ describe.each(BACKENDS)('multi-company backups ($name backend)', (backend) => {
       code: 'COMPANY_NOT_FOUND',
       message: 'company_not_found: 2',
     })
-    // A snapshot refuses instead of leaving company 2 out.
-    expect(await call('backup:createNow', {})).toEqual({
-      ok: false,
-      reason: 'backup_company_unavailable: 2',
-    })
-    expect(names(env.backupsDir)).toEqual([])
+    // A snapshot saves the rest and names what it lacks.
+    await login(backend, ROOT, 4)
+    const made = await call('backup:createNow', {}, 4)
+    expect(made).toMatchObject({ ok: true, meta: { missing: ['Beta'] } })
+    const zipPath = (made.meta as { path: string }).path
+    const manifestBytes = (await readZip(zipPath))[1]?.data as Buffer
+    const manifest = JSON.parse(manifestBytes.toString('utf8')) as Record<string, unknown>
+    expect(manifest.missingCompanies).toEqual([{ id: 2, name: 'Beta' }])
+    expect(manifest.companies).toBeUndefined()
+    const listed = await call('backup:list', {}, 4)
+    expect(listed.problem).toEqual({ at: T0 * 1000, missing: ['Beta'] })
+    expect((listed.snapshots as Array<{ missing?: string[] }>)[0]?.missing).toEqual(['Beta'])
+    const warned = async (sender: number) =>
+      (
+        (await call('notifications:list', {}, sender)).notifications as Array<{
+          kind: string
+          entries: Array<{ label: string }>
+        }>
+      ).find((n) => n.kind === 'backupIncomplete')
+    expect((await warned(4))?.entries.map((e) => e.label)).toEqual(['Beta'])
+    await login(backend, STAFF, STAFF_WINDOW)
+    expect(await warned(STAFF_WINDOW)).toBeUndefined()
     // A fresh sign-in falls back to company 1; switching to 2 is refused.
     await login(backend, ROOT, 4)
     const fresh = await call('companies:list', {}, 4)

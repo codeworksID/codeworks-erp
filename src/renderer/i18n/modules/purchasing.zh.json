@@ -117,5 +117,19 @@
   "purchasing.form.totalsNote": "合计仅为预览；系统会在保存时重新计算。",
   "purchasing.form.billDraftNote": "账单已保存为草稿。请在详情页过账。",
   "purchasing.dn.printTitle": "借项通知单（采购退货）",
-  "purchasing.dn.draftWatermark": "草稿"
+  "purchasing.dn.draftWatermark": "草稿",
+  "purchasing.actionFailed": "操作未完成",
+  "purchasing.form.saveFailed": "无法保存",
+  "purchasing.detail.billReceipt": "为 {number} 生成账单",
+  "purchasing.detail.receiptBilled": "账单已存为草稿",
+  "purchasing.detail.openReceipts": "打开收货单",
+  "purchasing.detail.receiptCount": "收货单",
+  "purchasing.progress.partly_received": "部分收货",
+  "purchasing.progress.received": "已收货，未开账单",
+  "purchasing.progress.partly_billed": "部分已开账单",
+  "purchasing.dn.taxFromBill": "（与账单一致）",
+  "purchasing.progress.services_left": "服务未开账单",
+  "purchasing.err.lineReceived": "{item} 已在收货单上，因此采购订单必须保留该行且物品不变",
+  "purchasing.err.qtyBelowReceived": "{item}：数量不能低于收货单上已有的 {qty}",
+  "purchasing.err.partyReceived": "此采购订单已有收货，不能再更改供应商和币种"
 }

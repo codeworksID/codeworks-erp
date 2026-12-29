@@ -3,7 +3,7 @@
  * (inventory:*). Adjustments, transfers and the stock card live in
  * inventory-corners.test.ts.
  *
- * Runs against the TypeScript backend (oracle) and the Rust port.
+ * Runs against the Rust core.
  *
  * Covered:
  *   - createItem / updateItem / softDeleteItem / listItems: the exact item
@@ -22,7 +22,7 @@
  * The clock is frozen at T0 (2027-01-15T08:00Z); nothing here depends on
  * the local time zone.
  */
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { ADMIN_WINDOW, insertAccount, invokeOutcome, STAFF_WINDOW, signInBoth } from './fixtures'
 import { BACKENDS, T0 } from './harness'
 import {
@@ -44,16 +44,9 @@ import {
   receive,
   settingValue,
   stockRow,
+  tombstone,
   WAREHOUSE_KEYS,
 } from './inventory-kit'
-
-vi.mock('electron', async () => {
-  const { electronMock } = await import('./electron-mock')
-  const { tmpdir: tmp } = await import('node:os')
-  const { join: j } = await import('node:path')
-  const dir = j(tmp(), 'erp-parity-ts-inventory')
-  return { ...electronMock, app: { ...electronMock.app, getPath: () => dir } }
-})
 
 const GUEST_WINDOW = 3
 const EXP = 'acc-exp'
@@ -504,10 +497,17 @@ describe.each(BACKENDS)('inventory ($name backend)', (backend) => {
   // ── inventory:softDeleteItem ─────────────────────────────────────────────
 
   describe('inventory:softDeleteItem', () => {
-    it('stamps deleted_at (even with stock on hand) and audits the before image', async () => {
+    it('is refused while any is in stock; at zero it stamps deleted_at and audits the before image', async () => {
       const id = await newItem(backend, { sku: 'A-1', name: 'A', defaultCost: '5' })
       const main = await mainWarehouse(backend)
       await receive(backend, id, main, '2')
+      await expectRefused(
+        backend,
+        'inventory:softDeleteItem',
+        { id },
+        { ok: false, code: 'INVENTORY_HAS_STOCK', message: `item_has_stock: ${id}` }
+      )
+      await ok(backend, 'inventory:issueStock', { itemId: id, warehouseId: main, qty: '2' })
       await backend.setNow(T0 + 30)
       const res = await c('inventory:softDeleteItem', { id }, STAFF_WINDOW)
       expect(res).toEqual({ ok: true })
@@ -517,7 +517,7 @@ describe.each(BACKENDS)('inventory ($name backend)', (backend) => {
         updated_at: T0 + 30,
         deleted_at: T0 + 30,
       })
-      expect(await stockRow(backend, id, main)).toEqual({ qty: '2.0000', avg_cost: '5.0000' })
+      expect(await stockRow(backend, id, main)).toEqual({ qty: '0.0000', avg_cost: '5.0000' })
       expect((await auditRows(backend, 'item'))[1]).toEqual({
         actor: staffId,
         entityId: id,
@@ -1249,7 +1249,7 @@ describe.each(BACKENDS)('inventory ($name backend)', (backend) => {
       await receive(backend, id, main, '1', '1')
       const gone = await newItem(backend, { sku: 'G-1', name: 'G' })
       await receive(backend, gone, main, '5', '1')
-      await ok(backend, 'inventory:softDeleteItem', { id: gone })
+      await tombstone(backend, gone)
       await expectRefused(
         backend,
         'inventory:issueStock',
@@ -1365,7 +1365,7 @@ describe.each(BACKENDS)('inventory ($name backend)', (backend) => {
       await receive(backend, a, w2, '4', '20')
       await receive(backend, b, main, '2', '7.5')
       await receive(backend, d, main, '1', '1')
-      await ok(backend, 'inventory:softDeleteItem', { id: d })
+      await tombstone(backend, d)
       return { main, w2, a, b, cc, d }
     }
 
@@ -1578,17 +1578,15 @@ describe.each(BACKENDS)('inventory ($name backend)', (backend) => {
       })
     })
 
-    it('ties on the timestamp are ordered by id descending', async () => {
+    it('movements of one day are ordered by entry, newest first', async () => {
       const id = await newItem(backend, { sku: 'A-1', name: 'A' })
       const main = await mainWarehouse(backend)
       for (let i = 0; i < 6; i += 1) await receive(backend, id, main, '1', String(i))
-      const ids = (await backend.sql<{ id: string }>('SELECT id FROM stock_movements')).map(
-        (r) => r.id
-      )
+      const ids = (
+        await backend.sql<{ id: string }>('SELECT id FROM stock_movements ORDER BY rowid')
+      ).map((r) => r.id)
       const res = await c('inventory:listStockMovements', { itemId: id })
-      expect((res.movements as Array<{ id: string }>).map((m) => m.id)).toEqual(
-        [...ids].sort().reverse()
-      )
+      expect((res.movements as Array<{ id: string }>).map((m) => m.id)).toEqual([...ids].reverse())
     })
 
     it('rejects malformed payloads', async () => {

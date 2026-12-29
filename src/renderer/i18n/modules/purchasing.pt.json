@@ -117,5 +117,19 @@
   "purchasing.form.totalsNote": "Os totais são prévias; o sistema os recalcula ao salvar.",
   "purchasing.form.billDraftNote": "A fatura é salva como rascunho. Lance-a na página de detalhes.",
   "purchasing.dn.printTitle": "Nota de Débito (Devolução de Compra)",
-  "purchasing.dn.draftWatermark": "RASCUNHO"
+  "purchasing.dn.draftWatermark": "RASCUNHO",
+  "purchasing.actionFailed": "Não foi possível concluir a ação",
+  "purchasing.form.saveFailed": "Não foi possível salvar",
+  "purchasing.detail.billReceipt": "Criar fatura de {number}",
+  "purchasing.detail.receiptBilled": "Fatura salva como rascunho",
+  "purchasing.detail.openReceipts": "Abrir recebimentos de mercadorias",
+  "purchasing.detail.receiptCount": "Recebimentos de mercadorias",
+  "purchasing.progress.partly_received": "Recebido em parte",
+  "purchasing.progress.received": "Recebido, não faturado",
+  "purchasing.progress.partly_billed": "Faturado em parte",
+  "purchasing.dn.taxFromBill": "(igual à fatura do fornecedor)",
+  "purchasing.progress.services_left": "Serviços não faturados",
+  "purchasing.err.lineReceived": "{item} já consta em um recebimento de mercadorias, então a linha deve continuar no pedido com o mesmo item",
+  "purchasing.err.qtyBelowReceived": "{item}: a quantidade não pode ficar abaixo de {qty}, que já consta em recebimentos de mercadorias",
+  "purchasing.err.partyReceived": "Já houve recebimento deste pedido; não é possível mudar o fornecedor nem a moeda"
 }

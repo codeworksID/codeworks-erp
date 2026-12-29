@@ -2,10 +2,10 @@
  * Parity — off-site copies to a synced folder (Google Drive / OneDrive /
  * Dropbox for desktop): every `offsite:` channel and the `.erpbak` format.
  *
- * Runs against the TypeScript backend (oracle) and the Rust port, each on
- * its own temporary data folder (see backup-env.ts). The TypeScript
- * `decryptBackup` (src/main/backup/offsite.ts) is the format oracle: every
- * copy the Rust port writes must open with it.
+ * Runs against the Rust core, each on
+ * its own temporary data folder (see backup-env.ts). `decryptCopy` below is
+ * an independent reader of the format: every copy the core writes must open
+ * with it.
  *
  * Covered:
  *   - status shape and key order; folder dialog; configure (folder must be
@@ -19,12 +19,14 @@
  *     and restored at the next start); the file comes only from the dialog;
  *   - secrets: the password is never stored, audited or returned, and the
  *     key file is sealed;
- *   - a copy made by one app restores in the other, also when the password
- *     is typed in a different Unicode form.
+ *   - a copy made on one PC restores on another, also when the password is
+ *     typed in a different Unicode form; so does a copy the Electron app
+ *     (0.1.0) made (`golden/electron-offsite.erpbak`).
  */
+import { createDecipheriv, scryptSync } from 'node:crypto'
 import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import {
   type BackupEnv,
   boot,
@@ -37,9 +39,7 @@ import {
   shutDown,
 } from './backup-env'
 import { ADMIN_WINDOW, STAFF_WINDOW, signInBoth } from './fixtures'
-import { BACKENDS, type Backend, login, ROOT, rustBackend, T0, tsBackend } from './harness'
-
-vi.mock('electron', async () => (await import('./backup-env')).backupElectronMock)
+import { BACKENDS, type Backend, login, ROOT, rustBackend, T0 } from './harness'
 
 const PASSWORD = 'drive-recovery-9'
 const STATUS_KEYS = ['folder', 'hasPassword', 'last', 'copies', 'suggestions']
@@ -75,12 +75,27 @@ async function probe(backend: Backend): Promise<string | null> {
   return rows[0]?.value ?? null
 }
 
-/** Decrypt with the TypeScript implementation (the format oracle). */
-async function decryptWithTs(file: string, password: string, env: BackupEnv): Promise<Buffer> {
-  const offsite = await import('../../src/main/backup/offsite')
-  const dest = join(env.outside, `decrypted-${Math.random().toString(36).slice(2)}.zip`)
-  await offsite.decryptBackup({ file, password, destZip: dest })
-  return readFileSync(dest)
+/** Open a copy with nothing but the password, as the file format says. */
+function decryptCopy(file: string, password: string): Buffer {
+  const bytes = readFileSync(file)
+  const dataStart = 13 + bytes.readUInt32BE(9)
+  const headerBytes = bytes.subarray(13, dataStart)
+  const header = JSON.parse(headerBytes.toString('utf8')) as {
+    kdf: { N: number; r: number; p: number }
+    salt: string
+    iv: string
+  }
+  const { N, r, p } = header.kdf
+  const key = scryptSync(password.normalize('NFC'), Buffer.from(header.salt, 'base64'), 32, {
+    N,
+    r,
+    p,
+    maxmem: 256 * N * r,
+  })
+  const decipher = createDecipheriv('aes-256-gcm', key, Buffer.from(header.iv, 'base64'))
+  decipher.setAAD(headerBytes)
+  decipher.setAuthTag(bytes.subarray(-16))
+  return Buffer.concat([decipher.update(bytes.subarray(dataStart, -16)), decipher.final()])
 }
 
 function readHeader(file: string): {
@@ -316,7 +331,7 @@ describe.each(BACKENDS)('off-site copies ($name backend)', (backend) => {
       expect(Buffer.from(header.iv as string, 'base64').length).toBe(12)
       expect(header.createdAt).toBe('2027-01-15T08:00:00.000Z')
       expect(header.source).toBe('erp-20270115-080000-manual.zip')
-      expect((await decryptWithTs(file, PASSWORD, env)).equals(readFileSync(snapshot))).toBe(true)
+      expect(decryptCopy(file, PASSWORD).equals(readFileSync(snapshot))).toBe(true)
 
       const last = { at: T0 * 1000, ok: true, file: COPY }
       expect(JSON.parse(readFileSync(join(env.dataDir, 'offsite-last.json'), 'utf8'))).toEqual(last)
@@ -483,7 +498,7 @@ describe.each(BACKENDS)('off-site copies ($name backend)', (backend) => {
 
       expect(names(env.backupsDir)).toEqual(before)
       expect(existsSync(join(env.dataDir, 'restore-pending.json'))).toBe(false)
-      if (backend.name === 'rust') expect(await restartRequests()).toBe(0)
+      expect(await restartRequests()).toBe(0)
     })
 
     it('imports the copy as a manual snapshot and restores it at the next start', async () => {
@@ -503,7 +518,7 @@ describe.each(BACKENDS)('off-site copies ($name backend)', (backend) => {
       expect(sidecar).toMatch(/^[0-9a-f]{64}\n$/)
       const marker = JSON.parse(readFileSync(join(env.dataDir, 'restore-pending.json'), 'utf8'))
       expect(marker.snapshotPath).toBe(join(env.backupsDir, imported))
-      if (backend.name === 'rust') expect(await restartRequests()).toBe(1)
+      expect(await restartRequests()).toBe(1)
 
       // The pick is used once.
       expect(
@@ -566,71 +581,72 @@ describe.each(BACKENDS)('off-site copies ($name backend)', (backend) => {
   })
 })
 
-describe('off-site copies move between the two apps', () => {
-  const byName = { ts: tsBackend, rust: rustBackend }
-  const pairs: Array<[Backend['name'], Backend['name']]> = [
-    ['ts', 'rust'],
-    ['rust', 'ts'],
-  ]
-
-  it.each(pairs)(
-    'a %s copy restores in the %s app with the password in another Unicode form',
-    async (fromName, toName) => {
-      const from = byName[fromName]
-      const to = byName[toName]
-      const composed = 'café-recovery'
-      const decomposed = 'café-recovery'
+describe('off-site copies move between PCs', () => {
+  it.each(['this app', 'the Electron app'] as const)(
+    'a copy made by %s restores with the password in another Unicode form',
+    async (madeBy) => {
+      const backend = rustBackend
+      const composed = 'caf\u00e9-recovery'
+      const decomposed = 'cafe\u0301-recovery'
       const a = makeEnv()
       const b = makeEnv()
       try {
-        await boot(from, a)
-        await from.setNow(T0)
-        await signInBoth(from)
-        await setProbe(from, `copied-by-${fromName}`)
-        const made = await from.invoke(
-          'offsite:configure',
-          { folder: a.folder, password: composed },
-          ADMIN_WINDOW
-        )
-        expect(made.ok).toBe(true)
-        const copy = (await from.invoke('offsite:copyNow', {}, ADMIN_WINDOW)).file as string
-        await shutDown(from)
+        let copy = join('tests', 'parity', 'golden', 'electron-offsite.erpbak')
+        let expected = 'made-by-electron'
+        if (madeBy === 'this app') {
+          expected = 'copied-by-rust'
+          await boot(backend, a)
+          await backend.setNow(T0)
+          await signInBoth(backend)
+          await setProbe(backend, expected)
+          const made = await backend.invoke(
+            'offsite:configure',
+            { folder: a.folder, password: composed },
+            ADMIN_WINDOW
+          )
+          expect(made.ok).toBe(true)
+          copy = (await backend.invoke('offsite:copyNow', {}, ADMIN_WINDOW)).file as string
+          await shutDown(backend)
+        }
 
-        await boot(to, b)
-        await to.setNow(T0 + 3600)
-        await signInBoth(to)
-        await setProbe(to, 'live')
-        await setDialog(to, { folder: null, file: copy })
-        expect((await to.invoke('offsite:pickBackupFile', {}, ADMIN_WINDOW)).ok).toBe(true)
+        await boot(backend, b)
+        await backend.setNow(T0 + 3600)
+        await signInBoth(backend)
+        await setProbe(backend, 'live')
+        await setDialog(backend, { folder: null, file: copy })
+        expect((await backend.invoke('offsite:pickBackupFile', {}, ADMIN_WINDOW)).ok).toBe(true)
         expect(
-          await to.invoke('offsite:restoreFromFile', { password: decomposed }, ADMIN_WINDOW)
+          await backend.invoke('offsite:restoreFromFile', { password: decomposed }, ADMIN_WINDOW)
         ).toEqual({ ok: true })
-        await shutDown(to)
-        await boot(to, b)
-        expect(await probe(to)).toBe(`copied-by-${fromName}`)
+        await shutDown(backend)
+        await boot(backend, b)
+        expect(await probe(backend)).toBe(expected)
       } finally {
-        await shutDown(to)
-        await shutDown(from)
+        await shutDown(backend)
         dropEnv(a)
         dropEnv(b)
       }
     }
   )
 
-  it('suggests the same sync folders in both apps', async () => {
-    const seen: unknown[] = []
-    for (const backend of [tsBackend, rustBackend]) {
-      const env = makeEnv()
-      try {
-        await boot(backend, env)
-        await backend.setNow(T0)
-        await signInBoth(backend)
-        seen.push((await status(backend)).suggestions)
-      } finally {
-        await shutDown(backend)
-        dropEnv(env)
-      }
+  it('suggests only sync folders that exist, one per provider', async () => {
+    const env = makeEnv()
+    try {
+      await boot(rustBackend, env)
+      await rustBackend.setNow(T0)
+      await signInBoth(rustBackend)
+      const found = (await status(rustBackend)).suggestions as Array<{
+        provider: string
+        path: string
+      }>
+      const order = ['google', 'onedrive', 'dropbox']
+      expect(found.map((s) => s.provider)).toEqual(
+        order.filter((p) => found.some((s) => s.provider === p))
+      )
+      for (const s of found) expect(existsSync(s.path), s.path).toBe(true)
+    } finally {
+      await shutDown(rustBackend)
+      dropEnv(env)
     }
-    expect(seen[1]).toEqual(seen[0])
   })
 })

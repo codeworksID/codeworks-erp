@@ -1,7 +1,7 @@
 /**
  * Parity — settings:get / settings:set and company:get / company:update.
  *
- * Runs against the TypeScript backend (oracle) and the Rust port.
+ * Runs against the Rust core.
  *
  * Covered:
  *   - settings:get returns every row ordered by key, values as stored;
@@ -12,11 +12,9 @@
  *     validation of name/email/NPWP/NITKU/logo, admin-only, audited
  *     through the `company.profile` settings row.
  */
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { ADMIN_WINDOW, STAFF_WINDOW, signInBoth } from './fixtures'
 import { BACKENDS, T0 } from './harness'
-
-vi.mock('electron', async () => (await import('./electron-mock')).electronMock)
 
 const EMPTY_PROFILE = {
   name: '',

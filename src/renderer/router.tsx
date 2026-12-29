@@ -96,6 +96,7 @@ import { UsersPage } from '@renderer/pages/settings/UsersPage'
 import { RecentlyDeletedPage } from '@renderer/pages/trash/RecentlyDeletedPage'
 import { useCompanies } from '@renderer/state/Companies'
 import { useModules } from '@renderer/state/Modules'
+import { holdUnload, markAsking } from '@renderer/state/unsaved'
 import type { SelectableModuleId } from '@shared/modules'
 import {
   type ComponentType,
@@ -665,6 +666,13 @@ export interface RouteContextValue {
   def: RouteDef
   /** Navigate (guarded by `useUnsavedChangesGuard`). */
   navigate: NavigateFn
+  /**
+   * Navigate from the menu: choosing the page that is already open leaves
+   * the form that covers it (guarded too).
+   */
+  navigateFromMenu: (key: ParamlessRouteKey) => void
+  /** Goes up when the open page is started afresh. */
+  visit: number
   /** Go to the previous history entry (guarded). No-op when empty. */
   back: () => void
   /** True when `back()` has somewhere to go. */
@@ -717,6 +725,7 @@ export function RouteProvider({ children, initialRoute, initialParams }: RoutePr
   const [pending, setPending] = useState<{ run: () => void; message: string | undefined } | null>(
     null
   )
+  const [visit, setVisit] = useState(0)
   const guards = useRef(new Map<string, GuardEntry>())
   const locationRef = useRef(location)
   locationRef.current = location
@@ -752,6 +761,21 @@ export function RouteProvider({ children, initialRoute, initialParams }: RoutePr
     [guarded]
   )
 
+  const navigateFromMenu = useCallback(
+    (key: ParamlessRouteKey) => {
+      // Only forms register a guard; a page without one keeps its state
+      // (the till's cart, a filtered list).
+      const formOpen = guards.current.size > 0
+      if (formOpen && sameLocation(locationRef.current, { route: key, params: {} })) {
+        guarded(() => {
+          setBreadcrumbLabel(null)
+          setVisit((n) => n + 1)
+        })
+      } else navigate(key)
+    },
+    [guarded, navigate]
+  )
+
   const back = useCallback(() => {
     if (historyRef.current.length === 0) return
     guarded(() => {
@@ -773,19 +797,37 @@ export function RouteProvider({ children, initialRoute, initialParams }: RoutePr
     }
   }, [])
 
+  const asking = pending !== null
+  useEffect(() => {
+    if (!asking) return
+    markAsking(true)
+    return () => markAsking(false)
+  }, [asking])
+
   const value = useMemo<RouteContextValue>(
     () => ({
       route: location.route,
       params: location.params,
       def: getRouteDef(location.route),
       navigate,
+      navigateFromMenu,
+      visit,
       back,
       canGoBack: history.length > 0,
       breadcrumbLabel,
       setBreadcrumbLabel,
       registerGuard,
     }),
-    [location, navigate, back, history.length, breadcrumbLabel, registerGuard]
+    [
+      location,
+      navigate,
+      navigateFromMenu,
+      visit,
+      back,
+      history.length,
+      breadcrumbLabel,
+      registerGuard,
+    ]
   )
 
   return (
@@ -883,10 +925,8 @@ export function useUnsavedChangesGuard(isDirty: boolean, message?: string): Unsa
 
   useEffect(() => {
     if (!isDirty || typeof window === 'undefined') return
-    const onBeforeUnload = (e: BeforeUnloadEvent) => {
-      if (entryRef.current.bypassOnce) return
-      e.preventDefault()
-      e.returnValue = ''
+    const onBeforeUnload = (e: Event) => {
+      if (!entryRef.current.bypassOnce) holdUnload(e)
     }
     window.addEventListener('beforeunload', onBeforeUnload)
     return () => window.removeEventListener('beforeunload', onBeforeUnload)
@@ -912,7 +952,7 @@ export function useUnsavedChangesGuard(isDirty: boolean, message?: string): Unsa
  * `{id:B}` remounts with fresh state.
  */
 export function RouteView({ isAdmin }: { isAdmin?: boolean } = {}) {
-  const { def, route, params, navigate } = useRoute()
+  const { def, route, params, navigate, visit } = useRoute()
   const auth = useOptionalAuth()
   const toastCtx = useOptionalToast()
   const t = useT()
@@ -956,7 +996,7 @@ export function RouteView({ isAdmin }: { isAdmin?: boolean } = {}) {
       className="flex min-h-0 flex-1 flex-col overflow-y-auto"
       data-testid={`route-view-${route}`}
     >
-      <Page key={`${route}:${JSON.stringify(params)}`} />
+      <Page key={`${route}:${JSON.stringify(params)}:${visit}`} />
     </div>
   )
 }

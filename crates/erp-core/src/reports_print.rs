@@ -6,74 +6,53 @@
 //! `<data>/exports/<filename>.pdf`. Printing uses the `print.method`
 //! setting, else the platform default (macOS: dialog, elsewhere: system).
 
-use std::fs;
 use std::path::Path;
 
 use rusqlite::OptionalExtension;
 use serde_json::{json, Value};
 
 use crate::dispatch::Core;
+use crate::files::save_export;
 use crate::guard;
 use crate::host::{Host, PdfFailure, PrintMethod};
 
 fn render_to_pdf(host: &mut dyn Host, exports: Option<&Path>, html: &str, filename: &str) -> Value {
     // Render first: a load failure is an answer on its own and must not
     // depend on a data folder (the bridge's `init` gate has none yet).
-    match host.render_pdf(html) {
+    let rendered = host.render_pdf(html);
+    let downloads = host.downloads_dir();
+    let save = |extension: &str, bytes: &[u8]| {
+        let name = format!("{filename}.{extension}");
+        save_export(downloads.as_deref(), exports, &name, bytes)
+    };
+    let (reason, message) = match rendered {
         Ok(bytes) => {
-            let Some(exports) = exports else {
-                return guard::internal_error("the data folder is not configured");
-            };
-            if let Err(err) = fs::create_dir_all(exports) {
-                return guard::internal_error(&err.to_string());
+            return match save("pdf", &bytes) {
+                Ok(path) => json!({ "ok": true, "path": path.to_string_lossy() }),
+                Err(error) => guard::internal_error(&error.to_string()),
             }
-            let path = exports.join(format!("{filename}.pdf"));
-            if let Err(err) = fs::write(&path, bytes) {
-                return guard::internal_error(&err.to_string());
-            }
-            json!({ "ok": true, "path": path.to_string_lossy() })
         }
-        Err(PdfFailure::Load(message)) => json!({
+        Err(PdfFailure::Load(message)) => {
+            return json!({
+                "ok": false,
+                "reason": "error",
+                "message": format!("Could not load document for printToPDF: {message}"),
+            })
+        }
+        Err(PdfFailure::Printer(message)) => ("no_printers", message),
+        Err(PdfFailure::Timeout) => (
+            "pdf_timeout",
+            "printToPDF did not resolve within 30000ms".to_string(),
+        ),
+    };
+    match save("html", html.as_bytes()) {
+        Ok(fallback) => json!({
             "ok": false,
-            "reason": "error",
-            "message": format!("Could not load document for printToPDF: {message}"),
+            "reason": reason,
+            "fallbackPath": fallback.to_string_lossy(),
+            "message": message,
         }),
-        Err(PdfFailure::Printer(message)) => {
-            let Some(exports) = exports else {
-                return guard::internal_error("the data folder is not configured");
-            };
-            if let Err(err) = fs::create_dir_all(exports) {
-                return guard::internal_error(&err.to_string());
-            }
-            let fallback = exports.join(format!("{filename}.html"));
-            if let Err(err) = fs::write(&fallback, html) {
-                return guard::internal_error(&err.to_string());
-            }
-            json!({
-                "ok": false,
-                "reason": "no_printers",
-                "fallbackPath": fallback.to_string_lossy(),
-                "message": message,
-            })
-        }
-        Err(PdfFailure::Timeout) => {
-            let Some(exports) = exports else {
-                return guard::internal_error("the data folder is not configured");
-            };
-            if let Err(err) = fs::create_dir_all(exports) {
-                return guard::internal_error(&err.to_string());
-            }
-            let fallback = exports.join(format!("{filename}.html"));
-            if let Err(err) = fs::write(&fallback, html) {
-                return guard::internal_error(&err.to_string());
-            }
-            json!({
-                "ok": false,
-                "reason": "pdf_timeout",
-                "fallbackPath": fallback.to_string_lossy(),
-                "message": "printToPDF did not resolve within 30000ms",
-            })
-        }
+        Err(error) => guard::internal_error(&error.to_string()),
     }
 }
 
@@ -143,6 +122,7 @@ mod tests {
     use crate::error::CoreError;
     use crate::host::{FileFilter, PrintOutcome};
     use serde_json::json;
+    use std::fs;
     use std::path::PathBuf;
 
     struct FakeHost {

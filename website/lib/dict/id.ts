@@ -104,7 +104,8 @@ export const id = {
     button: 'Unduh untuk Windows',
     soonTitle: 'Segera hadir.',
     soonBody: 'Versi publik pertama belum dirilis. Unduhannya akan tersedia di halaman ini.',
-    requirements: 'Windows 10 atau 11 (64-bit). Tidak perlu internet setelah dipasang.',
+    requirements:
+      'Windows 10 atau 11 (64-bit) dengan Microsoft Edge WebView2. Installer menambahkan WebView2 jika belum ada. Tidak perlu internet setelah dipasang.',
     source: 'Ingin membangun sendiri? Kode sumbernya ada di GitHub.',
     stepsTitle: 'Cara memulai',
     steps: [

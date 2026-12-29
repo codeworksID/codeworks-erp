@@ -6,7 +6,6 @@
 import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import type { ErpApi } from '../src/preload'
 import { NotificationsBell } from '../src/renderer/components/notifications/NotificationsBell'
 import {
   attentionCount,
@@ -14,6 +13,7 @@ import {
 } from '../src/renderer/components/notifications/NotificationsList'
 import { LocaleProvider } from '../src/renderer/i18n/LocaleProvider'
 import { RouteProvider, useRoute } from '../src/renderer/router'
+import type { ErpApi } from '../src/shared/erp-api'
 import type { Notification } from '../src/shared/ipc'
 
 const LIST: Notification[] = [

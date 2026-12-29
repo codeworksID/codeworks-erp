@@ -1,14 +1,9 @@
 /**
- * Ambient type augmentation for the renderer. Declares `window.api`
- * with the exact shape the preload script exposes, so renderer code
- * can call `await window.api.login(...)` with full
- * IntelliSense and compile-time type checking.
- *
- * Sourced from `@shared/ipc` (the schema-first source of truth) and
- * `@preload/index.ts` (the actual bridge). If a channel is added
- * here, both must be updated or the renderer typecheck breaks.
+ * Declares `window.api` for the renderer. The type comes from the method
+ * table and the channel schemas in `src/shared`; `tauri-api.ts` builds the
+ * object.
  */
-import type { ErpApi } from '../../preload/index'
+import type { ErpApi } from '../../shared/erp-api'
 
 declare global {
   interface Window {

@@ -1,7 +1,7 @@
 /**
  * Parity — several companies in one install (plan multi-company, 6a).
  *
- * Runs against the TypeScript backend (oracle) and the Rust port.
+ * Runs against the Rust core.
  *
  * Covered:
  *   - an existing single-company database is company 1, and every user's
@@ -23,18 +23,15 @@
  *   - all 16 install-wide channels refuse an admin of company 2 only;
  *   - validation and the sign-in gate on the five new channels.
  */
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { INSTALL_ADMIN_CHANNELS as DECLARED_INSTALL_ADMIN } from '../../src/shared/channel-policy'
 import { ADMIN_WINDOW, STAFF_WINDOW, signInBoth } from './fixtures'
 import { BACKENDS, type Envelope, login, ROOT, STAFF, T0 } from './harness'
 import { regionAnswer, UNSET_ANSWER, US } from './region-kit'
 
-vi.mock('electron', async () => (await import('./electron-mock')).electronMock)
-
 const GUEST_WINDOW = 9
 const SOLO_WINDOW = 4
 const SOLO = { username: 'solo', password: 'solo-pass-1' }
-
-const IPC_POLICY_PATH: string = '../../src/main/auth/ipc-policy.ts'
 
 /** The 16 install-wide channels (plan multi-company D7). */
 const INSTALL_ADMIN_CHANNELS = [
@@ -431,10 +428,7 @@ describe.each(BACKENDS)('multi-company ($name backend)', (backend) => {
     it('an admin of company 2 cannot run install-wide channels', async () => {
       await login(backend, STAFF, STAFF_WINDOW)
       await switchTo(2, STAFF_WINDOW)
-      const exported = (await import(IPC_POLICY_PATH)) as { INSTALL_ADMIN_CHANNELS: string[] }
-      expect([...exported.INSTALL_ADMIN_CHANNELS].sort()).toEqual(
-        [...INSTALL_ADMIN_CHANNELS].sort()
-      )
+      expect([...DECLARED_INSTALL_ADMIN].sort()).toEqual([...INSTALL_ADMIN_CHANNELS].sort())
       for (const channel of INSTALL_ADMIN_CHANNELS) {
         expect(await call(channel, {}, STAFF_WINDOW), channel).toEqual({
           ok: false,

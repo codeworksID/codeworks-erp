@@ -1,7 +1,7 @@
 /**
  * Parity — sign-in, first-run setup, throttling and the audit trail.
  *
- * Runs against the TypeScript backend (oracle) and the Rust port.
+ * Runs against the Rust core.
  *
  * Covered:
  *   - first run: needsSetup, createInitialAdmin (username and password
@@ -12,6 +12,8 @@
  *     success resets it; failures older than 24 h do not count; a
  *     throttled attempt is not recorded; old attempts are pruned;
  *   - single-user mode: getMode and autoLogin;
+ *   - recovery code: made with the current password, works once, is
+ *     throttled, ends every session, and is stored only as its sha256;
  *   - Secrets: the password is stored as an argon2id hash, the session
  *     token only as its sha256; neither is returned or audited;
  *   - audit: login, failed login, logout and lock are recorded, and the
@@ -21,10 +23,8 @@ import { createHash } from 'node:crypto'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { BACKENDS, type Backend, login, ROOT, rustBackend, STAFF, T0 } from './harness'
-
-vi.mock('electron', async () => (await import('./electron-mock')).electronMock)
 
 const WINDOW = 1
 const OTHER_WINDOW = 2
@@ -79,6 +79,136 @@ describe.each(BACKENDS)('auth ($name backend)', (backend) => {
 
   afterEach(async () => {
     await backend.stop()
+  })
+
+  describe('recovery code', () => {
+    const CODE = /^([0-9A-HJKMNP-TV-Z]{4}-){4}[0-9A-HJKMNP-TV-Z]{4}$/
+    const NEW_PASSWORD = 'River-stone-42'
+
+    beforeEach(async () => {
+      await backend.seedUser(ROOT)
+      await backend.seedUser(STAFF)
+      await backend.setNow(T0)
+    })
+
+    async function makeCode(): Promise<string> {
+      await login(backend, ROOT, WINDOW)
+      const res = await backend.invoke(
+        'auth:createRecoveryCode',
+        { password: ROOT.password },
+        WINDOW
+      )
+      expect(res).toEqual({ ok: true, code: expect.stringMatching(CODE), createdAt: T0 })
+      return (res as { code: string }).code
+    }
+    const reset = (code: string, over: Record<string, string> = {}) =>
+      backend.invoke(
+        'auth:resetWithRecoveryCode',
+        { username: ROOT.username, code, newPassword: NEW_PASSWORD, ...over },
+        OTHER_WINDOW
+      )
+    const signIn = (password: string) =>
+      backend.invoke('auth:login', { username: ROOT.username, password }, OTHER_WINDOW)
+
+    it('needs the current password, and an administrator', async () => {
+      await login(backend, ROOT, WINDOW)
+      expect(await backend.invoke('auth:getRecoveryStatus', {}, WINDOW)).toEqual({
+        ok: true,
+        createdAt: null,
+      })
+      expect(
+        await backend.invoke('auth:createRecoveryCode', { password: 'not-it' }, WINDOW)
+      ).toEqual({ ok: false, reason: 'invalid_password' })
+      expect(await backend.sql('SELECT * FROM recovery_codes')).toEqual([])
+
+      const payload = { password: STAFF.password }
+      expect(await backend.invoke('auth:createRecoveryCode', payload, 9)).toMatchObject({
+        code: 'UNAUTHENTICATED',
+      })
+      await login(backend, STAFF, OTHER_WINDOW)
+      expect(await backend.invoke('auth:createRecoveryCode', payload, OTHER_WINDOW)).toMatchObject({
+        code: 'FORBIDDEN',
+      })
+    })
+
+    it('sets the password, ends every session and hands out the next code', async () => {
+      const code = await makeCode()
+      // Written down by hand: lower case, no dashes, O for 0 and l for 1.
+      const typed = code.toLowerCase().replace(/-/g, ' ').replace(/0/g, 'o').replace(/1/g, 'l')
+      const res = (await reset(typed)) as { ok: boolean; code: string }
+      expect(res).toEqual({ ok: true, code: expect.stringMatching(CODE) })
+      expect(res.code).not.toBe(code)
+
+      expect(await backend.invoke('users:list', {}, WINDOW)).toMatchObject({
+        code: 'UNAUTHENTICATED',
+      })
+      expect(await signIn(ROOT.password)).toMatchObject({ ok: false })
+      expect(await signIn(NEW_PASSWORD)).toMatchObject({ ok: true })
+
+      expect(await reset(code)).toEqual({ ok: false, reason: 'invalid_code' })
+      expect(await reset(res.code, { newPassword: 'Another-pass-7' })).toMatchObject({ ok: true })
+    })
+
+    it('answers the same for a wrong code, an unknown name and no code', async () => {
+      const code = await makeCode()
+      const no = { ok: false, reason: 'invalid_code' }
+      expect(await reset('AAAA-AAAA-AAAA-AAAA-AAAA')).toEqual(no)
+      expect(await reset(code, { username: 'nobody' })).toEqual(no)
+      expect(await reset(code, { username: STAFF.username })).toEqual(no)
+      await backend.exec(`UPDATE users SET is_active = 0 WHERE username = '${ROOT.username}'`)
+      expect(await reset(code)).toEqual(no)
+    })
+
+    it('refuses a weak password without spending the code', async () => {
+      const code = await makeCode()
+      expect(await reset(code, { newPassword: 'short' })).toEqual({
+        ok: false,
+        reason: 'weak_password',
+        detail: 'too_short',
+      })
+      expect(await reset(code)).toMatchObject({ ok: true })
+    })
+
+    it('throttles wrong codes on their own, and a reset lifts a locked sign-in', async () => {
+      const code = await makeCode()
+      for (let i = 0; i < 5; i++) await reset('wrong')
+      expect(await reset(code)).toEqual({
+        ok: false,
+        reason: 'throttled',
+        retryAfterSeconds: 60,
+      })
+      expect(await signIn(ROOT.password)).toMatchObject({ ok: true })
+
+      for (let i = 0; i < 5; i++) await failLogin(backend)
+      expect(await signIn(ROOT.password)).toMatchObject({ reason: 'throttled' })
+      await backend.exec("DELETE FROM login_attempts WHERE username LIKE 'recovery:%'")
+      expect(await reset(code)).toMatchObject({ ok: true })
+      expect(await signIn(NEW_PASSWORD)).toMatchObject({ ok: true })
+    })
+
+    it('goes away when an administrator resets the password for someone', async () => {
+      await login(backend, ROOT, WINDOW)
+      const [staff] = await backend.sql<{ id: string }>(
+        `SELECT id FROM users WHERE username = '${STAFF.username}'`
+      )
+      const id = staff?.id ?? ''
+      await backend.exec(`INSERT INTO recovery_codes VALUES ('${id}', 'x', ${T0})`)
+      await backend.invoke('users:resetPassword', { id, newPassword: NEW_PASSWORD }, WINDOW)
+      expect(await backend.sql('SELECT * FROM recovery_codes')).toEqual([])
+    })
+
+    it('stores only the sha256, and audits neither code nor hash', async () => {
+      const code = await makeCode()
+      const next = ((await reset(code)) as { code: string }).code
+      const hash = sha256(next.replace(/-/g, ''))
+      expect(await backend.sql('SELECT code_hash FROM recovery_codes')).toEqual([
+        { code_hash: hash },
+      ])
+      const audited = JSON.stringify(await auditRows(backend))
+      expect(audited).toContain('recoveryCodeCreated')
+      expect(audited).toContain('recovery_code')
+      for (const secret of [code, next, hash, NEW_PASSWORD]) expect(audited).not.toContain(secret)
+    })
   })
 
   describe('first run', () => {

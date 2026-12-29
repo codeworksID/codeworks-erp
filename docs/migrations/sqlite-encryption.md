@@ -1,5 +1,9 @@
 # SQLite Encryption Upgrade (SQLCipher)
 
+> **For version 0.1.0 only.** This page describes the Electron app. Version 0.2.0 has no
+> encrypted database mode, and the script and files named here are gone. See
+> [encryption at rest](../security/encryption-at-rest.md) for what protects the data now.
+
 **Last verified:** 2026-09-06 · App version 0.1.0 · `better-sqlite3 12.10.0`
 
 V1 ships with an **UNENCRYPTED** SQLite database. This document is the

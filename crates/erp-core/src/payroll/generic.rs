@@ -453,3 +453,323 @@ pub fn compute(input: &GenericInput, scheme: &Scheme, decimals: u32) -> GenericR
         items,
     }
 }
+
+/// Ported from `tests/payroll-generic-engine.test.ts`; expected values are
+/// the ones worked out by hand there.
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn input() -> GenericInput {
+        let zero = || "0".to_string();
+        GenericInput {
+            salary: zero(),
+            allowance: zero(),
+            daily_allowance: zero(),
+            unpaid_deduction: zero(),
+            overtime: zero(),
+            bonus: zero(),
+            other_deduction: zero(),
+            loan_deduction: zero(),
+            overtime_eligible: true,
+            ot_workday_hours: zero(),
+            ot_restday_hours: zero(),
+        }
+    }
+
+    fn salary(amount: &str) -> GenericInput {
+        GenericInput {
+            salary: amount.to_string(),
+            ..input()
+        }
+    }
+
+    fn percent(code: &str, kind: &str, rate: &str) -> SchemeItem {
+        SchemeItem {
+            code: code.to_string(),
+            name: code.to_string(),
+            kind: kind.to_string(),
+            calc: "percent".to_string(),
+            rate: Some(rate.to_string()),
+            amount: None,
+            base: "wage".to_string(),
+            cap: None,
+            pre_tax: false,
+        }
+    }
+
+    fn fixed_item(code: &str, kind: &str, amount: &str) -> SchemeItem {
+        SchemeItem {
+            calc: "fixed".to_string(),
+            rate: None,
+            amount: Some(amount.to_string()),
+            ..percent(code, kind, "0")
+        }
+    }
+
+    fn on_gross(item: SchemeItem) -> SchemeItem {
+        SchemeItem {
+            base: "gross".to_string(),
+            ..item
+        }
+    }
+
+    fn capped(item: SchemeItem, cap: &str) -> SchemeItem {
+        SchemeItem {
+            cap: Some(cap.to_string()),
+            ..item
+        }
+    }
+
+    fn pre_tax(item: SchemeItem) -> SchemeItem {
+        SchemeItem {
+            pre_tax: true,
+            ..item
+        }
+    }
+
+    fn with_items(items: Vec<SchemeItem>) -> Scheme {
+        Scheme {
+            items,
+            ..default_scheme()
+        }
+    }
+
+    fn with_tax(annualize: bool, brackets: &[(Option<&str>, &str)]) -> Scheme {
+        Scheme {
+            annualize,
+            brackets: brackets
+                .iter()
+                .map(|(up_to, rate)| Bracket {
+                    up_to: up_to.map(str::to_string),
+                    rate: rate.to_string(),
+                })
+                .collect(),
+            ..default_scheme()
+        }
+    }
+
+    const TIERS: [(Option<&str>, &str); 3] =
+        [(Some("1000"), "0"), (Some("2500"), "10"), (None, "25")];
+
+    fn amounts(result: &GenericResult) -> Vec<&str> {
+        result
+            .items
+            .iter()
+            .map(|item| item.amount.as_str())
+            .collect()
+    }
+
+    #[test]
+    fn no_items_and_no_brackets_pay_the_wage_untaxed_in_key_order() {
+        let result = compute(
+            &GenericInput {
+                allowance: "200".to_string(),
+                ..salary("3000")
+            },
+            &default_scheme(),
+            2,
+        );
+        assert_eq!(
+            result.to_json().to_string(),
+            concat!(
+                r#"{"earnings":"3200.00","overtimePay":"0.00","dailyAllowance":"0.00","#,
+                r#""unpaidDeduction":"0.00","taxableGross":"3200.00","pph21":"0.00","#,
+                r#""netPay":"3200.00","employerBpjs":"0.00","employeeDeductions":"0.00","items":[]}"#
+            )
+        );
+    }
+
+    #[test]
+    fn brackets_apply_to_the_monthly_figure_when_annualize_is_off() {
+        // 1000 x 0% + 1500 x 10% + 500 x 25% = 0 + 150 + 125 = 275.
+        let result = compute(&salary("3000"), &with_tax(false, &TIERS), 2);
+        assert_eq!(result.taxable_gross, "3000.00");
+        assert_eq!(result.pph21, "275.00");
+        assert_eq!(result.net_pay, "2725.00");
+    }
+
+    #[test]
+    fn annualizes_then_rounds_once_half_up() {
+        // 6000 x 12 = 72000; 150 + 69500 x 25% = 17525; / 12 = 1460.41666.. -> 1460.42.
+        let result = compute(&salary("6000"), &with_tax(true, &TIERS), 2);
+        assert_eq!(result.pph21, "1460.42");
+        assert_eq!(result.net_pay, "4539.58");
+        // Inside the first, untaxed bracket: no tax.
+        let low = compute(&salary("80"), &with_tax(true, &TIERS), 2);
+        assert_eq!(low.pph21, "0.00");
+    }
+
+    #[test]
+    fn caps_and_bases_of_percent_items_and_employer_items_leave_net_alone() {
+        // wage 5000, bonus 1000 -> gross 6000.
+        // A: 10% of min(5000, 4000) = 400; B: 10% of 6000 = 600;
+        // C: 2% of min(6000, 5500) = 110; ER: 3% of 5000 = 150.
+        let result = compute(
+            &GenericInput {
+                bonus: "1000".to_string(),
+                ..salary("5000")
+            },
+            &with_items(vec![
+                capped(percent("A", "deduction", "10"), "4000"),
+                on_gross(percent("B", "deduction", "10")),
+                capped(on_gross(percent("C", "deduction", "2")), "5500"),
+                percent("ER", "employer", "3"),
+            ]),
+            2,
+        );
+        assert_eq!(
+            result.to_json(),
+            json!({
+                "earnings": "6000.00",
+                "overtimePay": "0.00",
+                "dailyAllowance": "0.00",
+                "unpaidDeduction": "0.00",
+                "taxableGross": "6000.00",
+                "pph21": "0.00",
+                "netPay": "4890.00",
+                "employerBpjs": "150.00",
+                "employeeDeductions": "1110.00",
+                "items": [
+                    { "code": "A", "name": "A", "kind": "deduction", "amount": "400.00" },
+                    { "code": "B", "name": "B", "kind": "deduction", "amount": "600.00" },
+                    { "code": "C", "name": "C", "kind": "deduction", "amount": "110.00" },
+                    { "code": "ER", "name": "ER", "kind": "employer", "amount": "150.00" },
+                ],
+            })
+        );
+    }
+
+    #[test]
+    fn pre_tax_deductions_lower_taxable_pay_others_only_net_pay() {
+        // PEN 5% of 4000 = 200 pre-tax; UNION 50 after tax; taxable 3800:
+        // 1500 x 10% + 1300 x 25% = 475; net = 4000 - 250 - 475 = 3275.
+        let scheme = Scheme {
+            items: vec![
+                pre_tax(percent("PEN", "deduction", "5")),
+                fixed_item("UNION", "deduction", "50"),
+            ],
+            ..with_tax(false, &TIERS)
+        };
+        let result = compute(&salary("4000"), &scheme, 2);
+        assert_eq!(result.taxable_gross, "3800.00");
+        assert_eq!(result.pph21, "475.00");
+        assert_eq!(result.employee_deductions, "250.00");
+        assert_eq!(result.net_pay, "3275.00");
+    }
+
+    #[test]
+    fn earning_items_join_earnings_and_the_gross_base() {
+        // MEAL 99.995 -> 100.00; BONUS 10% of min(2000, 1500) = 150;
+        // gross = 2250; NI 10% of gross = 225.
+        let result = compute(
+            &salary("2000"),
+            &with_items(vec![
+                fixed_item("MEAL", "earning", "99.995"),
+                capped(percent("BONUS", "earning", "10"), "1500"),
+                on_gross(percent("NI", "deduction", "10")),
+            ]),
+            2,
+        );
+        assert_eq!(result.earnings, "2250.00");
+        assert_eq!(result.employee_deductions, "225.00");
+        assert_eq!(result.net_pay, "2025.00");
+        assert_eq!(amounts(&result), ["100.00", "150.00", "225.00"]);
+    }
+
+    #[test]
+    fn rounds_half_up_to_the_currency_decimals() {
+        // 333333 x 1.25% = 4166.6625 -> 4167 (JPY, 0 dp) / 4166.66 (GBP, 2 dp).
+        let scheme = with_items(vec![percent("SI", "deduction", "1.25")]);
+        let yen = compute(&salary("333333"), &scheme, 0);
+        assert_eq!(yen.earnings, "333333");
+        assert_eq!(yen.employee_deductions, "4167");
+        assert_eq!(yen.net_pay, "329166");
+        assert_eq!(yen.pph21, "0");
+        assert_eq!(amounts(&yen), ["4167"]);
+        let pound = compute(&salary("333333"), &scheme, 2);
+        assert_eq!(pound.earnings, "333333.00");
+        assert_eq!(pound.employee_deductions, "4166.66");
+        assert_eq!(pound.net_pay, "329166.34");
+        assert_eq!(amounts(&pound), ["4166.66"]);
+        // 1001 x 12 = 12012; 11012 x 10% / 12 = 91.766.. -> 92.
+        let taxed = with_tax(true, &[(Some("1000"), "0"), (None, "10")]);
+        assert_eq!(compute(&salary("1001"), &taxed, 0).pph21, "92");
+    }
+
+    #[test]
+    fn overtime_from_hours_for_eligible_employees_only() {
+        // wage 3460 / 173 = 20 an hour; 10 h x 1.5 + 4 h x 2 = 23 -> 460.
+        let hours = GenericInput {
+            allowance: "460".to_string(),
+            ot_workday_hours: "10".to_string(),
+            ot_restday_hours: "4".to_string(),
+            ..salary("3000")
+        };
+        let paid = compute(&hours, &default_scheme(), 2);
+        assert_eq!(paid.overtime_pay, "460.00");
+        assert_eq!(paid.earnings, "3920.00");
+        // Other multipliers from the scheme: 10 x 2 + 4 x 3 = 32 -> 640.
+        let custom = Scheme {
+            overtime_multiplier: "2".to_string(),
+            restday_multiplier: "3".to_string(),
+            ..default_scheme()
+        };
+        assert_eq!(compute(&hours, &custom, 2).overtime_pay, "640.00");
+        let not_eligible = GenericInput {
+            overtime_eligible: false,
+            ..hours
+        };
+        let unpaid = compute(&not_eligible, &default_scheme(), 2);
+        assert_eq!(unpaid.overtime_pay, "0.00");
+        assert_eq!(unpaid.earnings, "3460.00");
+    }
+
+    #[test]
+    fn earnings_and_net_take_every_typed_amount() {
+        // 3000 + 100 + 210 + 50 + 300 - 142.86 = 3517.14; net - 20 - 30.
+        let result = compute(
+            &GenericInput {
+                allowance: "100".to_string(),
+                daily_allowance: "210".to_string(),
+                overtime: "50".to_string(),
+                bonus: "300".to_string(),
+                unpaid_deduction: "142.86".to_string(),
+                other_deduction: "20".to_string(),
+                loan_deduction: "30".to_string(),
+                ..salary("3000")
+            },
+            &default_scheme(),
+            2,
+        );
+        assert_eq!(result.earnings, "3517.14");
+        assert_eq!(result.daily_allowance, "210.00");
+        assert_eq!(result.unpaid_deduction, "142.86");
+        assert_eq!(result.taxable_gross, "3517.14");
+        assert_eq!(result.net_pay, "3467.14");
+    }
+
+    #[test]
+    fn negative_tax_is_floored_at_zero() {
+        // earnings 100, PEN 300 pre-tax -> taxable -200; tax -20 -> 0.
+        let scheme = Scheme {
+            items: vec![pre_tax(fixed_item("PEN", "deduction", "300"))],
+            ..with_tax(false, &[(None, "10")])
+        };
+        let result = compute(&salary("100"), &scheme, 2);
+        assert_eq!(result.taxable_gross, "-200.00");
+        assert_eq!(result.pph21, "0.00");
+        assert_eq!(result.net_pay, "-200.00");
+    }
+
+    #[test]
+    fn fixed_items_ignore_the_cap_and_the_rate() {
+        let item = SchemeItem {
+            rate: Some("50".to_string()),
+            ..capped(fixed_item("X", "employer", "75.5"), "10")
+        };
+        let result = compute(&salary("1000"), &with_items(vec![item]), 2);
+        assert_eq!(result.employer_bpjs, "75.50");
+        assert_eq!(amounts(&result), ["75.50"]);
+    }
+}

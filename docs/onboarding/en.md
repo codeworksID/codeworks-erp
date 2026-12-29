@@ -13,7 +13,7 @@ The examples use Kopi Senja, a coffee distributor in Indonesia. It buys 20 bags 
 
 ## Install the app and set up your company
 
-Run the installer, `CodeWorks-ERP-0.1.0-x64.exe`, and follow its steps. Then open CodeWorks ERP from the Start menu. The first time it opens, it asks you four things:
+Run the installer and follow its steps. Then open CodeWorks ERP from the Start menu. The first time it opens, it asks you four things:
 
 1. **Language.** Pick one of the nine languages and click **Continue**. This guide uses English.
 2. **Your account.** Choose a username and a password of at least 8 characters, then click **Create account**. This is the administrator account.
@@ -23,7 +23,7 @@ Run the installer, `CodeWorks-ERP-0.1.0-x64.exe`, and follow its steps. Then ope
 A window titled **Your books are ready** appears. Click **Skip for now** to follow this guide, or take the one-minute tour first.
 
 > [!WARNING]
-> Keep your password somewhere safe. The app has no “forgot password” email, because your account exists only on your PC.
+> Next, the app shows your **recovery code**, once. Write it down and keep it away from this computer: it is how you set a new password if you forget yours. There is no reset email, because your account exists only on your PC.
 
 ## Find your way around
 
@@ -36,7 +36,7 @@ You start on the **Dashboard**, which shows sales, profit, and what customers ow
 | Operations | Manufacturing, Projects, Construction | Make goods and run customer jobs |
 | Finance | Accounting, Bank reconciliation, Fixed assets, Reports | See profit, cash and tax |
 | People | Attendance, Leave, Expenses, Payroll | Track time and pay staff |
-| System | Settings, Company Profile, Backup, Audit Log, Recently Deleted | Look after the app and your data |
+| System | Settings, Company Profile, Backup, Audit Log, Trash | Look after the app and your data |
 
 You see only the modules you picked during setup. An administrator can turn the others on in **Settings > Modules**; turning one off deletes nothing.
 
@@ -316,9 +316,9 @@ Those copies are on the same PC, so they don’t help if it breaks or is stolen.
 > [!WARNING]
 > Write down the recovery password for the encrypted copy. You need it to restore on a new PC. Restoring replaces everything entered since that backup.
 
-### Audit Log and Recently Deleted
+### Audit Log and Trash
 
-**Audit Log** shows who created, changed or deleted something, and when. Nobody can edit it. **Recently Deleted** lets an administrator bring back deleted items, customers, suppliers and drafts.
+**Audit Log** shows who created, changed or deleted something, and when. Nobody can edit it. **Trash** lets an administrator bring back deleted items, customers, suppliers and drafts.
 
 ## Common problems
 
@@ -333,4 +333,4 @@ Press **F1** first: it explains the page you are on and can show you around it.
 | You can’t void an invoice | Void its payments and credit notes first |
 | You can’t save or post with an older date | That month is closed. An administrator can reopen it in **Accounting** |
 | A user forgot their password | An administrator resets it on the **Users** page |
-| The only administrator forgot their password | The reset tool comes with the app’s source code and needs a technical person. A second administrator account avoids this |
+| The only administrator forgot their password | Click **Forgot your password?** on the sign-in page and enter your recovery code. Without a code, only another administrator can reset the password. Check on the **Users** page that you have a code |

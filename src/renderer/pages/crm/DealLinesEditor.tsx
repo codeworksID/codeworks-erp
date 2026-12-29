@@ -129,6 +129,8 @@ export function DealLinesEditor({
                   />
                   <MoneyInput
                     value={line.unitPrice}
+                    currency="base"
+                    hideCurrency
                     aria-label={t('crm.deal.unitPrice')}
                     onChange={(unitPrice) => change(line.key, { unitPrice })}
                     data-testid={`crm-deal-line-price-${index}`}

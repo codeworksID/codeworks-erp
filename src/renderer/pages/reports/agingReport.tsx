@@ -10,7 +10,7 @@
  * fall back to grouping the open posted documents client-side.)
  */
 import { useT } from '@renderer/i18n/LocaleProvider'
-import { toDecimalSafe, useFormatters } from '@renderer/lib/format'
+import { compareDays, toDecimalSafe, useFormatters } from '@renderer/lib/format'
 import { cn } from '@renderer/lib/utils'
 import { useRoute } from '@renderer/router'
 import type { AgingReport } from '@shared/ipc'
@@ -25,12 +25,13 @@ export const AGING_BUCKETS = ['current', 'b0_30', 'b31_60', 'b61_90', 'b90Plus']
 export type AgingBucket = (typeof AGING_BUCKETS)[number]
 
 /**
- * Bucket for an open item — mirrors main's `agingBucketFor`: not yet due
- * (due ≥ asOf) is `current`, then 1–30 / 31–60 / 61–90 / 90+ days overdue.
+ * Bucket for an open item — mirrors main's `agingBucketFor`: due on the
+ * day of asOf or later is `current`, then 1–30 / 31–60 / 61–90 / 90+
+ * calendar days overdue.
  */
 export function agingBucketFor(asOf: number, dueAtUtc: number): AgingBucket {
-  if (dueAtUtc >= asOf) return 'current'
-  const daysOverdue = Math.ceil((asOf - dueAtUtc) / 86_400)
+  const daysOverdue = Math.round(compareDays(asOf, dueAtUtc) / 86_400_000)
+  if (daysOverdue <= 0) return 'current'
   if (daysOverdue <= 30) return 'b0_30'
   if (daysOverdue <= 60) return 'b31_60'
   if (daysOverdue <= 90) return 'b61_90'

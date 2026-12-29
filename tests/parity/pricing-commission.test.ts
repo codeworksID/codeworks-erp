@@ -1,7 +1,7 @@
 /**
  * Parity — price lists (pricing:*) and sales commission (commission:*).
  *
- * Runs against the TypeScript backend (oracle) and the Rust port.
+ * Runs against the Rust core.
  *
  * Covered:
  *   - pricing:listLists / getList: NOCASE name order, distinct item and
@@ -23,7 +23,7 @@
  * Invoices and credit notes come from SQL fixtures (sales is in the same
  * port wave).
  */
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import {
   ADMIN_WINDOW,
   DAY,
@@ -35,14 +35,6 @@ import {
   signInBoth,
 } from './fixtures'
 import { BACKENDS, type Envelope, T0 } from './harness'
-
-vi.mock('electron', async () => {
-  const { electronMock } = await import('./electron-mock')
-  const { tmpdir: tmp } = await import('node:os')
-  const { join: j } = await import('node:path')
-  const dir = j(tmp(), 'erp-parity-ts-pricing-commission')
-  return { ...electronMock, app: { ...electronMock.app, getPath: () => dir } }
-})
 
 const NANOID = /^[A-Za-z0-9_-]{21}$/
 const GUEST_WINDOW = 3

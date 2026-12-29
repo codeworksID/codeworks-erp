@@ -13,7 +13,7 @@ Os exemplos usam a Kopi Senja, uma distribuidora de café na Indonésia. Ela com
 
 ## Instale o aplicativo e configure sua empresa
 
-Execute o instalador, `CodeWorks-ERP-0.1.0-x64.exe`, e siga as etapas. Depois, abra o CodeWorks ERP pelo menu Iniciar. Na primeira vez, ele pede quatro coisas:
+Execute o instalador e siga as etapas. Depois, abra o CodeWorks ERP pelo menu Iniciar. Na primeira vez, ele pede quatro coisas:
 
 1. **Idioma.** Escolha um dos nove idiomas e clique em **Continuar**. Este guia usa o português do Brasil.
 2. **Sua conta.** Escolha um nome de usuário e uma senha de pelo menos 8 caracteres e clique em **Criar conta**. Esta é a conta de administrador.
@@ -23,7 +23,7 @@ Execute o instalador, `CodeWorks-ERP-0.1.0-x64.exe`, e siga as etapas. Depois, a
 Aparece uma janela com o título **Seus livros estão prontos**. Clique em **Pular por enquanto** para seguir este guia ou faça antes o tour de um minuto.
 
 > [!WARNING]
-> Guarde sua senha em um lugar seguro. O aplicativo não envia e-mail de “esqueci minha senha”, porque sua conta existe apenas no seu PC.
+> Em seguida, o aplicativo mostra seu **código de recuperação**, uma única vez. Anote-o e guarde-o fora deste computador: com ele você define uma nova senha se esquecer a sua. Não há e-mail de redefinição, porque sua conta existe apenas no seu PC.
 
 ## Conheça o aplicativo
 
@@ -36,7 +36,7 @@ Você começa no **Painel**, que mostra as vendas, o lucro e quanto os clientes 
 | Operações | Manufatura, Projetos, Construção | Fabricar produtos e executar trabalhos para clientes |
 | Finanças | Contabilidade, Conciliação bancária, Ativo imobilizado, Relatórios | Ver o lucro, o caixa e os impostos |
 | Pessoas | Ponto, Licenças, Despesas, Folha de pagamento | Controlar as horas e pagar a equipe |
-| Sistema | Configurações, Perfil da empresa, Backup, Log de auditoria, Excluídos recentemente | Cuidar do aplicativo e dos seus dados |
+| Sistema | Configurações, Perfil da empresa, Backup, Log de auditoria, Lixeira | Cuidar do aplicativo e dos seus dados |
 
 Você vê apenas os módulos que escolheu na configuração inicial. Um administrador pode ativar os outros em **Configurações > Módulos**. Desativar um módulo não apaga nada.
 
@@ -316,9 +316,9 @@ Essas cópias ficam no mesmo PC, então não ajudam se ele quebrar ou for roubad
 > [!WARNING]
 > Anote a senha de recuperação da cópia criptografada. Você precisa dela para restaurar os dados em um novo PC. A restauração substitui tudo o que foi inserido depois daquele backup.
 
-### Log de auditoria e Excluídos recentemente
+### Log de auditoria e Lixeira
 
-O **Log de auditoria** mostra quem criou, alterou ou excluiu algo, e quando. Ninguém pode editá-lo. Em **Excluídos recentemente**, um administrador pode recuperar itens, clientes, fornecedores e rascunhos excluídos.
+O **Log de auditoria** mostra quem criou, alterou ou excluiu algo, e quando. Ninguém pode editá-lo. Na **Lixeira**, um administrador pode recuperar itens, clientes, fornecedores e rascunhos excluídos.
 
 ## Problemas comuns
 
@@ -333,4 +333,4 @@ Pressione **F1** primeiro: a ajuda explica a página em que você está e pode m
 | Você não consegue anular uma fatura | Primeiro, anule os pagamentos e as notas de crédito dela |
 | Você não consegue salvar ou lançar com uma data antiga | Esse mês está fechado. Um administrador pode reabri-lo em **Contabilidade** |
 | Um usuário esqueceu a senha | Um administrador a redefine na página **Usuários** |
-| O único administrador esqueceu a senha | A ferramenta de redefinição vem com o código-fonte do aplicativo e exige uma pessoa com conhecimento técnico. Uma segunda conta de administrador evita esse problema |
+| O único administrador esqueceu a senha | Clique em **Esqueceu sua senha?** na página de login e digite o código de recuperação. Sem código, só outro administrador pode redefinir a senha. Confira na página **Usuários** se você tem um código |

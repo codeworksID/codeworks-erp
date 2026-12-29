@@ -3,7 +3,7 @@
  * saved column mappings, the preview, and the import pipeline with its
  * failed-rows CSV report.
  *
- * Runs against the TypeScript backend (oracle) and the Rust port. The
+ * Runs against the Rust core. The
  * Open dialog and the app data folder come from host-kit (label `import`);
  * the report lands in `<app data>/imports/<runId>-failed.csv`.
  *
@@ -25,13 +25,11 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import * as XLSX from 'xlsx'
 import { ADMIN_WINDOW, insertCustomer, STAFF_WINDOW, signInBoth } from './fixtures'
-import { BACKENDS, type Envelope, T0 } from './harness'
+import { BACKENDS, type Envelope, rustBackend, T0 } from './harness'
 import { setHost, startWithHost } from './host-kit'
-
-vi.mock('electron', async () => (await import('./host-kit')).hostElectronMock('import'))
 
 const GUEST_WINDOW = 3
 const TOKEN = /^imp_[0-9a-f]{32}$/
@@ -169,6 +167,23 @@ function buildFixtures(dir: string): void {
     ],
     'biff8'
   )
+  // A formula whose cached result is text, next to plain text and a number.
+  const ws = XLSX.utils.aoa_to_sheet([
+    ['code', 'name', 'phone'],
+    ['00123', '007', 123],
+  ])
+  ws.A2 = { t: 's', v: '00123', f: 'TEXT(C2,"00000")' }
+  const wb = XLSX.utils.book_new()
+  XLSX.utils.book_append_sheet(wb, ws, 'Data')
+  writeFileSync(join(dir, 'formula.xlsx'), XLSX.write(wb, { type: 'buffer', bookType: 'xlsx' }))
+  // As Excel's plain "CSV" and "Unicode text" write it.
+  const text = 'code,name\r\n01,Café “x”\r\n'
+  writeFileSync(
+    join(dir, 'ansi.csv'),
+    Buffer.from(text.replace('“', '\x93').replace('”', '\x94'), 'latin1')
+  )
+  writeFileSync(join(dir, 'utf16le.csv'), Buffer.from(`\ufeff${text}`, 'utf16le'))
+  writeFileSync(join(dir, 'utf16be.csv'), Buffer.from(`\ufeff${text}`, 'utf16le').swap16())
 }
 
 describe.each(BACKENDS)('import ($name backend)', (backend) => {
@@ -717,6 +732,26 @@ describe.each(BACKENDS)('import ($name backend)', (backend) => {
         headers: ['sku', 'name', 'defaultCost'],
         rows: [{ sku: 'L-1', name: 'Lama', defaultCost: 42 }],
       })
+    })
+
+    it('keeps the leading zeros of a formula whose result is text (xlsx)', async () => {
+      const token = await pick(fx('formula.xlsx'))
+      expect((await preview(token, 'xlsx', {})).rows).toEqual([
+        { code: '00123', name: '007', phone: 123 },
+      ])
+    })
+
+    // Rust only: TypeScript reads every CSV as UTF-8, so other encodings
+    // come out garbled there.
+    it.runIf(backend === rustBackend)('reads Windows-1252 and UTF-16 CSV files', async () => {
+      for (const file of ['ansi.csv', 'utf16le.csv', 'utf16be.csv']) {
+        const res = await preview(await pick(fx(file)), 'csv', {})
+        expect(res, file).toEqual({
+          ok: true,
+          headers: ['code', 'name'],
+          rows: [{ code: '01', name: 'Café “x”' }],
+        })
+      }
     })
 
     it('previews JSON without prototype keys; empty files give no headers', async () => {

@@ -36,6 +36,35 @@ export function snapshotFileName(path: string): string {
   return parts[parts.length - 1] ?? path
 }
 
+type T = (key: string, vars?: Record<string, string | number>) => string
+
+const REASONS = [
+  'backup_cancelled',
+  'backup_data_damaged',
+  'backup_running',
+  'corrupt_snapshot',
+  'disk_full',
+  'file_in_use',
+  'interrupted',
+  'invalid_request',
+  'no_account_to_carry',
+  'not_erp_snapshot',
+  'recovered_copy',
+  'sha256_mismatch',
+  'snapshot_newer_than_app',
+] as const
+
+export function isBackupReason(reason: string | undefined): boolean {
+  return (REASONS as readonly string[]).includes(reason ?? '')
+}
+
+/** A sentence for why a backup or restore did not work. */
+export function backupReason(t: T, reason: string | undefined): string {
+  return isBackupReason(reason)
+    ? t(`backup.reason.${reason}`)
+    : t('backup.reason.other', { detail: reason ?? '?' })
+}
+
 export function RestoreBanner() {
   const t = useT()
   const f = useFormatters()
@@ -77,10 +106,17 @@ export function RestoreBanner() {
       <div>
         {lastRestore.success
           ? t('backup.restore.banner.success', { ts: f.dateTime(lastRestore.at) })
-          : t('backup.restore.banner.failed', { reason: lastRestore.reason ?? '' })}
-        {!lastRestore.success && (
+          : t('backup.restore.banner.failed', {
+              reason: backupReason(t, lastRestore.reason),
+            })}
+        {!lastRestore.success && lastRestore.reason !== 'recovered_copy' && (
           <span className="mt-1 block text-xs text-muted-foreground">
-            {t('backup.restore.banner.bakNote')}
+            {t('backup.restore.unchanged')}
+          </span>
+        )}
+        {lastRestore.signInAs && (
+          <span className="mt-1 block" data-testid="restore-sign-in-as">
+            {t('backup.restore.signInAs', { username: lastRestore.signInAs })}
           </span>
         )}
       </div>
@@ -111,7 +147,7 @@ export function RestoreConfirmDialog({
         toast?.({ title: t('backup.restore.requested') })
       } else {
         toast?.({
-          title: t('backup.restore.failed', { reason: res.reason }),
+          title: t('backup.restore.failed', { reason: backupReason(t, res.reason) }),
           variant: 'destructive',
         })
       }

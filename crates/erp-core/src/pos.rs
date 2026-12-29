@@ -495,8 +495,12 @@ fn close_shift(
             ref_id: row.id.clone(),
             ts_utc: now,
             memo: format!(
-                "Cash {} {}",
-                if over { "over" } else { "short" },
+                "{} {}",
+                if over {
+                    accounting::memo_text(&transaction, "Kas lebih", "Cash over")
+                } else {
+                    accounting::memo_text(&transaction, "Kas kurang", "Cash short")
+                },
                 row.number
             ),
             posted_by: actor.map(str::to_string),
@@ -581,9 +585,11 @@ fn walk_in_customer(
     if let Some(id) = existing {
         return Ok(id);
     }
+    // In the company's language, like the seeded accounts.
+    let name = accounting::memo_text(tx, "Pelanggan Umum", "Walk-in customer");
     let payload = json!({
         "code": WALK_IN_CUSTOMER_CODE,
-        "name": "Pelanggan Umum",
+        "name": name,
         "defaultCurrency": crate::region::base_currency(tx),
     });
     let created = crate::masters::create_customer_in_tx(tx, now, actor, actor, &payload)

@@ -41,6 +41,8 @@
   "help.checklist.invoice.desc": "得意先に請求します。在庫と帳簿は自動で更新されます。",
   "help.checklist.backup.title": "最初のバックアップを作成する",
   "help.checklist.backup.desc": "データはこのコンピューターにあるため、安全な場所にコピーを保管してください。",
+  "help.checklist.backupDone.title": "最初のバックアップ作成済み",
+  "help.checklist.backupDone.desc": "アプリが毎晩自動で作成します。別の場所にもコピーを保管してください。",
   "help.shell.welcome.title": "ようこそ",
   "help.shell.welcome.body": "画面を簡単にご案内します。矢印キーか下のボタンを使い、Esc でいつでも終了できます。",
   "help.shell.nav.title": "メインメニュー",

@@ -17,13 +17,13 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import type { ErpApi } from '../src/preload'
 import { ToastRoot, useToast } from '../src/renderer/components/ui/toast'
 import { LocaleProvider } from '../src/renderer/i18n/LocaleProvider'
 import { requestSettingsTab } from '../src/renderer/lib/navigation'
 import { SettingsPage } from '../src/renderer/pages/settings/SettingsPage'
 import { RouteProvider } from '../src/renderer/router'
 import { DisplayCurrencyProvider } from '../src/renderer/state/DisplayCurrency'
+import type { ErpApi } from '../src/shared/erp-api'
 
 interface FakeApiOverrides {
   getSettings?: ReturnType<typeof vi.fn>

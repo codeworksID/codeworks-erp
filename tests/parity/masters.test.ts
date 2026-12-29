@@ -2,7 +2,7 @@
  * Parity — customers and suppliers (masters:*), including the two balance
  * summaries.
  *
- * Runs against the TypeScript backend (oracle) and the Rust port.
+ * Runs against the Rust core.
  *
  * Covered:
  *   - list: order by code, live rows only unless includeDeleted, limit and
@@ -19,7 +19,7 @@
  *   - summaries: outstanding (with payments, credit/debit notes, voids,
  *     foreign currency), overdue, open document count, last activity.
  */
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import {
   DAY,
   insertBill,
@@ -40,8 +40,6 @@ import {
   signInBoth,
 } from './fixtures'
 import { BACKENDS, T0 } from './harness'
-
-vi.mock('electron', async () => (await import('./electron-mock')).electronMock)
 
 const CUSTOMER_KEYS = [
   'id',

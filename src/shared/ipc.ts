@@ -24,12 +24,14 @@
  * If a later todo changes the underlying DB columns, update these
  * schemas first so the renderer and main stay in lockstep.
  */
+
 import { z } from 'zod'
 import { type CompanyProfile, companyProfileSchema } from './companyProfile'
 import { BUYER_ID_TYPES, EFAKTUR_ITEM_KINDS, PPN_COLLECTOR_KINDS } from './efaktur'
 import { moduleChannels } from './ipc-modules'
 import { lotsSchema } from './ipc-modules/stock'
 import { UI_LOCALES } from './locales'
+import { PRINT_HTML_MAX_CHARS } from './printLimits'
 
 // ── Auth ─────────────────────────────────────────────────────────────────
 //
@@ -171,6 +173,45 @@ export const authCreateInitialAdminResponseSchema = z.discriminatedUnion('ok', [
 ])
 export type AuthCreateInitialAdminResponse = z.infer<typeof authCreateInitialAdminResponseSchema>
 
+/** `auth:getRecoveryStatus`: when the caller's recovery code was made, if any. */
+export const authGetRecoveryStatusRequestSchema = z.object({})
+export const authGetRecoveryStatusResponseSchema = z.object({
+  ok: z.literal(true),
+  createdAt: z.number().int().nullable(),
+})
+
+/** `auth:createRecoveryCode`: replaces the caller's code; `code` is shown once. */
+export const authCreateRecoveryCodeRequestSchema = z.object({
+  password: z.string().min(1).max(256),
+})
+export const authCreateRecoveryCodeResponseSchema = z.discriminatedUnion('ok', [
+  z.object({ ok: z.literal(true), code: z.string(), createdAt: z.number().int() }),
+  z.object({
+    ok: z.literal(false),
+    reason: z.enum(['invalid_password', 'throttled']),
+    retryAfterSeconds: z.number().int().nonnegative().optional(),
+  }),
+])
+
+/**
+ * `auth:resetWithRecoveryCode`: forgot password. Does not sign in; success
+ * carries the next recovery code, since the one just used is spent.
+ */
+export const authResetWithRecoveryCodeRequestSchema = z.object({
+  username: z.string().min(1).max(64),
+  code: z.string().min(1).max(64),
+  newPassword: z.string().min(1).max(256),
+})
+export const authResetWithRecoveryCodeResponseSchema = z.discriminatedUnion('ok', [
+  z.object({ ok: z.literal(true), code: z.string() }),
+  z.object({
+    ok: z.literal(false),
+    reason: z.enum(['invalid_code', 'weak_password', 'throttled']),
+    detail: z.string().optional(),
+    retryAfterSeconds: z.number().int().nonnegative().optional(),
+  }),
+])
+
 /**
  * `auth:getMode` — single-user mode state. `autoLogin` is true while
  * exactly one active account exists, it is an admin, and the admin has
@@ -283,6 +324,19 @@ const nonNegativeDecimal = () => decimalString({ sign: 'nonNegative' })
 /** Tax rate percentage 0..100. */
 const taxRateDecimal = () => decimalString({ sign: 'nonNegative', max: 100 })
 /** A tax code id on a document line (design D5; validated main-side). */
+/** A name people pick records by: spaces alone are not a name. */
+const nameSchema = z
+  .string()
+  .min(1)
+  .refine((v) => v.trim() !== '', 'must not be blank')
+
+/** Same rule as the company profile; blank means no address. */
+export function isEmailOrBlank(value: string): boolean {
+  const v = value.trim()
+  return v === '' || z.string().email().safeParse(v).success
+}
+const contactEmailSchema = z.string().refine(isEmailOrBlank, 'invalid email').optional()
+
 const taxCodeIdSchema = z.string().min(1).optional()
 /** Tax-inclusive prices flag on a document header (design D5). */
 const pricesIncludeTaxSchema = z.boolean().optional()
@@ -333,7 +387,7 @@ export type InventoryListItemsResponse = z.infer<typeof inventoryListItemsRespon
 export const inventoryCreateItemRequestSchema = z.object({
   /** Blank / omitted → allocated by main from the `inventory_item` sequence. */
   sku: z.string().optional(),
-  name: z.string().min(1),
+  name: nameSchema,
   uom: z.string().min(1).optional(),
   defaultCost: nonNegativeDecimal().optional(),
   sellPrice: nonNegativeDecimal().optional(),
@@ -369,7 +423,7 @@ export type InventoryCreateItemResponse = z.infer<typeof inventoryCreateItemResp
 export const inventoryUpdateItemRequestSchema = z.object({
   id: z.string().min(1),
   sku: z.string().min(1).optional(),
-  name: z.string().min(1).optional(),
+  name: nameSchema.optional(),
   uom: z.string().min(1).optional(),
   defaultCost: nonNegativeDecimal().optional(),
   sellPrice: nonNegativeDecimal().optional(),
@@ -423,6 +477,7 @@ export const inventorySoftDeleteItemResponseSchema = z.discriminatedUnion('ok', 
       'INVENTORY_INSUFFICIENT_STOCK',
       'INVENTORY_INVALID_INPUT',
       'INVENTORY_ITEM_NOT_FOUND',
+      'INVENTORY_HAS_STOCK',
     ]),
     message: z.string(),
   }),
@@ -461,6 +516,8 @@ export const inventoryReceiveStockResponseSchema = z.discriminatedUnion('ok', [
       'INVENTORY_INSUFFICIENT_STOCK',
       'INVENTORY_INVALID_INPUT',
       'INVENTORY_ITEM_NOT_FOUND',
+      'PERIOD_CLOSED',
+      'ACCOUNT_INACTIVE',
       'LOTS_NOT_TRACKED',
       'LOTS_NOT_ALLOWED',
       'LOTS_REQUIRED',
@@ -508,6 +565,8 @@ export const inventoryIssueStockResponseSchema = z.discriminatedUnion('ok', [
       'INVENTORY_INSUFFICIENT_STOCK',
       'INVENTORY_INVALID_INPUT',
       'INVENTORY_ITEM_NOT_FOUND',
+      'PERIOD_CLOSED',
+      'ACCOUNT_INACTIVE',
       'LOTS_NOT_TRACKED',
       'LOTS_NOT_ALLOWED',
       'LOTS_REQUIRED',
@@ -740,8 +799,8 @@ export const mastersSaveCustomerRequestSchema = z.object({
   id: z.string().optional(),
   /** Blank / omitted on create → allocated by main from the `customer` sequence. */
   code: z.string().optional(),
-  name: z.string().min(1),
-  email: z.string().optional(),
+  name: nameSchema,
+  email: contactEmailSchema,
   phone: z.string().optional(),
   address: z.string().optional(),
   defaultCurrency: z.string().min(1).optional(),
@@ -800,6 +859,7 @@ export const mastersSoftDeleteCustomerResponseSchema = z.discriminatedUnion('ok'
       'MASTERS_CUSTOMER_NOT_FOUND',
       'MASTERS_SUPPLIER_NOT_FOUND',
       'MASTERS_INVALID_INPUT',
+      'MASTERS_HAS_BALANCE',
     ]),
     message: z.string(),
   }),
@@ -825,8 +885,8 @@ export const mastersSaveSupplierRequestSchema = z.object({
   id: z.string().optional(),
   /** Blank / omitted on create → allocated by main from the `supplier` sequence. */
   code: z.string().optional(),
-  name: z.string().min(1),
-  email: z.string().optional(),
+  name: nameSchema,
+  email: contactEmailSchema,
   phone: z.string().optional(),
   address: z.string().optional(),
   defaultCurrency: z.string().min(1).optional(),
@@ -874,6 +934,7 @@ export const mastersSoftDeleteSupplierResponseSchema = z.discriminatedUnion('ok'
       'MASTERS_CUSTOMER_NOT_FOUND',
       'MASTERS_SUPPLIER_NOT_FOUND',
       'MASTERS_INVALID_INPUT',
+      'MASTERS_HAS_BALANCE',
     ]),
     message: z.string(),
   }),
@@ -1140,6 +1201,8 @@ export type DocumentLine = z.infer<typeof documentLineSchema>
 
 /** Line input for quote / SO / PO create + update. */
 export const documentLineInputSchema = z.object({
+  /** On update: the stored line this one continues (receipts point at it). */
+  id: z.string().min(1).optional(),
   itemId: z.string().min(1).optional(),
   description: z.string().max(500),
   qty: positiveDecimal(),
@@ -1187,6 +1250,10 @@ export const salesOrderSchema = z.object({
   /** Server-side lines (present on list responses). */
   lines: z.array(documentLineSchema).optional(),
   status: salesOrderStatusSchema,
+  /** How far the delivery notes of an open order got; absent before the first. */
+  progress: z
+    .enum(['partly_delivered', 'delivered', 'partly_invoiced', 'services_left'])
+    .optional(),
   issuedAtUtc: z.number().int().nonnegative().nullable(),
   createdAt: z.number().int().nonnegative(),
   updatedAt: z.number().int().nonnegative(),
@@ -1216,6 +1283,8 @@ export const salesInvoiceSchema = z.object({
   customerName: z.string().nullable().optional(),
   salesOrderId: z.string().min(1).nullable(),
   salesQuoteId: z.string().min(1).nullable().optional(),
+  /** The delivery note this invoice was made from (only set when one was). */
+  deliveryOrderId: z.string().optional(),
   currencyCode: z.string().min(1),
   fxRateLockedAt: z.number().int().nonnegative().nullable(),
   fxRateLocked: z.string(),
@@ -1570,6 +1639,8 @@ export const purchaseOrderSchema = z.object({
   /** Server-side lines (present on list responses). */
   lines: z.array(documentLineSchema).optional(),
   status: purchaseOrderStatusSchema,
+  /** How far the goods receipts of an open order got; absent before the first. */
+  progress: z.enum(['partly_received', 'received', 'partly_billed', 'services_left']).optional(),
   issuedAtUtc: z.number().int().nonnegative().nullable(),
   createdAt: z.number().int().nonnegative(),
   updatedAt: z.number().int().nonnegative(),
@@ -1598,6 +1669,8 @@ export const vendorBillSchema = z.object({
   /** Supplier display name (joined in main). */
   supplierName: z.string().nullable().optional(),
   purchaseOrderId: z.string().min(1).nullable(),
+  /** The goods receipt this bill was made from (only set when one was). */
+  goodsReceiptId: z.string().optional(),
   currencyCode: z.string().min(1),
   fxRateLockedAt: z.number().int().nonnegative().nullable(),
   fxRateLocked: z.string(),
@@ -2272,7 +2345,13 @@ export type SalesGetQuoteResponse = z.infer<typeof salesGetQuoteResponseSchema>
 export const salesGetOrderRequestSchema = z.object({ id: z.string().min(1) })
 export type SalesGetOrderRequest = z.infer<typeof salesGetOrderRequestSchema>
 export const salesGetOrderResponseSchema = z.discriminatedUnion('ok', [
-  z.object({ ok: z.literal(true), order: salesOrderSchema, lines: z.array(documentLineSchema) }),
+  z.object({
+    ok: z.literal(true),
+    order: salesOrderSchema,
+    lines: z.array(documentLineSchema),
+    /** With `progress: 'services_left'`: the services no invoice has yet. */
+    openServiceLines: z.array(documentLineSchema).optional(),
+  }),
   salesErrorSchema,
 ])
 export type SalesGetOrderResponse = z.infer<typeof salesGetOrderResponseSchema>
@@ -2305,6 +2384,8 @@ export const purchasingGetPurchaseOrderResponseSchema = z.discriminatedUnion('ok
     ok: z.literal(true),
     purchaseOrder: purchaseOrderSchema,
     lines: z.array(documentLineSchema),
+    /** With `progress: 'services_left'`: the services no bill has yet. */
+    openServiceLines: z.array(documentLineSchema).optional(),
   }),
   purchasingErrorSchema,
 ])
@@ -2471,7 +2552,7 @@ export type SequencesPeekResponse = z.infer<typeof sequencesPeekResponseSchema>
  * can't blow the renderer→main pipe.
  */
 export const reportsToPdfRequestSchema = z.object({
-  html: z.string().min(1).max(2_000_000),
+  html: z.string().min(1).max(PRINT_HTML_MAX_CHARS),
   filename: z
     .string()
     .min(1)
@@ -2511,7 +2592,7 @@ export type ReportsToPdfResponse = z.infer<typeof reportsToPdfResponseSchema>
  * window). Same 2MB cap as `reports:toPdf`.
  */
 export const reportsPrintRequestSchema = z.object({
-  html: z.string().min(1).max(2_000_000),
+  html: z.string().min(1).max(PRINT_HTML_MAX_CHARS),
   title: z.string().max(200).optional(),
 })
 export type ReportsPrintRequest = z.infer<typeof reportsPrintRequestSchema>
@@ -2742,6 +2823,8 @@ export const snapshotMetaSchema = z.object({
   sizeBytes: z.number().int().nonnegative(),
   sha256: z.string().min(1),
   createdAt: z.number().int().nonnegative(),
+  /** Names of companies the snapshot had to leave out; absent when complete. */
+  missing: z.array(z.string()).optional(),
 })
 export type SnapshotMeta = z.infer<typeof snapshotMetaSchema>
 
@@ -2764,9 +2847,20 @@ export type BackupCreateNowResponse = z.infer<typeof backupCreateNowResponseSche
 export const backupListRequestSchema = z.object({})
 export type BackupListRequest = z.infer<typeof backupListRequestSchema>
 
+/** What was wrong with the latest backup; absent after a complete one. */
+export const backupProblemSchema = z.object({
+  at: z.number().int(),
+  /** Why no backup was made. */
+  reason: z.string().optional(),
+  /** Names of companies that are not in the latest backup. */
+  missing: z.array(z.string()).optional(),
+})
+export type BackupProblem = z.infer<typeof backupProblemSchema>
+
 export const backupListResponseSchema = z.object({
   ok: z.literal(true),
   snapshots: z.array(snapshotMetaSchema),
+  problem: backupProblemSchema.optional(),
 })
 export type BackupListResponse = z.infer<typeof backupListResponseSchema>
 
@@ -2827,6 +2921,8 @@ export const restoreLastResultSchema = z.object({
   success: z.boolean(),
   at: z.number().int().nonnegative(),
   reason: z.string().optional(),
+  /** After restoring an older backup of another PC: the account that works. */
+  signInAs: z.string().optional(),
 })
 export type RestoreLastResult = z.infer<typeof restoreLastResultSchema>
 
@@ -2958,6 +3054,8 @@ export const trashListResponseSchema = z.discriminatedUnion('ok', [
   z.object({
     ok: z.literal(true),
     items: z.array(trashItemSchema),
+    /** Set when history-only deletions older than the newest 500 are left out. */
+    olderLeftOut: z.boolean().optional(),
   }),
   z.object({
     ok: z.literal(false),
@@ -3876,6 +3974,8 @@ export const notificationKindSchema = z.enum([
   'expenseClaimsPending',
   'staleDrafts',
   'recurringDue',
+  'backupFailed',
+  'backupIncomplete',
 ])
 export type NotificationKind = z.infer<typeof notificationKindSchema>
 export const notificationSchema = z.object({
@@ -4520,6 +4620,7 @@ export const recurringLineSchema = z.object({
   qty: positiveDecimal(),
   unitPrice: nonNegativeDecimal(),
   taxRate: taxRateDecimal().optional(),
+  taxCodeId: taxCodeIdSchema,
 })
 
 export const recurringTemplateSchema = z.object({
@@ -4533,8 +4634,11 @@ export const recurringTemplateSchema = z.object({
       qty: z.string(),
       unitPrice: z.string(),
       taxRate: z.string().optional(),
+      taxCodeId: z.string().optional(),
     })
   ),
+  /** True when the line prices include tax (only set when true). */
+  pricesIncludeTax: z.boolean().optional(),
   interval: z.enum(['weekly', 'monthly']),
   nextRunDate: z.string(),
   endDate: z.string().nullable(),
@@ -4563,6 +4667,7 @@ export const recurringCreateRequestSchema = z.object({
   customerId: z.string().min(1),
   currencyCode: z.string().min(1),
   lines: z.array(recurringLineSchema).min(1).max(200),
+  pricesIncludeTax: pricesIncludeTaxSchema,
   interval: z.enum(['weekly', 'monthly']),
   /** First run date (local 'YYYY-MM-DD'). */
   nextRunDate: localDateSchema,
@@ -4582,6 +4687,7 @@ export const recurringUpdateRequestSchema = z.object({
   customerId: z.string().min(1).optional(),
   currencyCode: z.string().min(1).optional(),
   lines: z.array(recurringLineSchema).min(1).max(200).optional(),
+  pricesIncludeTax: pricesIncludeTaxSchema,
   interval: z.enum(['weekly', 'monthly']).optional(),
   nextRunDate: localDateSchema.optional(),
   endDate: localDateSchema.nullable().optional(),
@@ -4744,6 +4850,24 @@ export const ipcChannels = {
     description: 'Single-user mode: one active admin + auto sign-in preference',
     requestSchema: authGetModeRequestSchema,
     responseSchema: authGetModeResponseSchema,
+  },
+  'auth:getRecoveryStatus': {
+    channel: 'auth:getRecoveryStatus',
+    description: 'When the signed-in administrator created their recovery code (null = none)',
+    requestSchema: authGetRecoveryStatusRequestSchema,
+    responseSchema: authGetRecoveryStatusResponseSchema,
+  },
+  'auth:createRecoveryCode': {
+    channel: 'auth:createRecoveryCode',
+    description: 'Create or replace the own recovery code (needs the current password)',
+    requestSchema: authCreateRecoveryCodeRequestSchema,
+    responseSchema: authCreateRecoveryCodeResponseSchema,
+  },
+  'auth:resetWithRecoveryCode': {
+    channel: 'auth:resetWithRecoveryCode',
+    description: 'Forgot password: set a new one with the recovery code',
+    requestSchema: authResetWithRecoveryCodeRequestSchema,
+    responseSchema: authResetWithRecoveryCodeResponseSchema,
   },
   'onboarding:getStatus': {
     channel: 'onboarding:getStatus',

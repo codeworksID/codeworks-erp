@@ -11,11 +11,11 @@
 import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { ErpApi } from '../src/preload'
 import { AuthProvider } from '../src/renderer/auth/AuthContext'
 import { ToastRoot } from '../src/renderer/components/ui/toast'
 import { LocaleProvider } from '../src/renderer/i18n/LocaleProvider'
 import { RouteProvider, RouteView } from '../src/renderer/router'
+import type { ErpApi } from '../src/shared/erp-api'
 import type { TrashItem } from '../src/shared/ipc'
 
 const ADMIN_USER = { id: 'admin-1', username: 'root', role: 'admin' as const }
@@ -131,7 +131,7 @@ describe('RecentlyDeletedPage (Cross-Menu Recycle Bin)', () => {
     const api = buildFakeApi()
     mountPage({ api })
 
-    expect(await screen.findByRole('heading', { name: 'Item Terhapus' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: 'Sampah' })).toBeInTheDocument()
     expect(screen.queryByText(/Recently Deleted/)).toBeNull()
 
     await waitFor(() => {
@@ -146,6 +146,25 @@ describe('RecentlyDeletedPage (Cross-Menu Recycle Bin)', () => {
     expect(screen.getAllByText('Entri Jurnal').length).toBeGreaterThan(0)
 
     expect(api.listTrash).toHaveBeenCalled()
+  })
+
+  it('says so when older deletions are left out', async () => {
+    const all = buildFakeApi()
+    const { unmount } = mountPage({ api: all })
+    await screen.findByText('SKU-COFFEE-01')
+    expect(screen.queryByTestId('trash-older-left-out')).toBeNull()
+    unmount()
+
+    mountPage({
+      api: buildFakeApi({
+        listTrash: vi.fn(async () => ({
+          ok: true as const,
+          items: MOCK_TRASH_ITEMS,
+          olderLeftOut: true,
+        })),
+      }),
+    })
+    expect(await screen.findByTestId('trash-older-left-out')).toHaveTextContent('Log Audit')
   })
 
   it('filters by module chip', async () => {

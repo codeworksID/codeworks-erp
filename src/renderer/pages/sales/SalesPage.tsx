@@ -21,6 +21,7 @@ import {
   DocumentFilters,
   EMPTY_DOCUMENT_FILTERS,
   matchesDocumentFilters,
+  OrderProgress,
 } from '@renderer/components/documents'
 import { type ReportColumn, ReportToolbar } from '@renderer/components/ReportToolbar'
 import { StatusBadge, statusLabel } from '@renderer/components/StatusBadge'
@@ -96,6 +97,8 @@ export interface SalesListRow extends Record<string, unknown> {
   balance: string | null
   status: string
   displayStatus: string
+  /** Orders: how far the delivery notes got. */
+  progress?: SalesOrder['progress']
   isOverdue: boolean
   bucket: AgingBucket | null
   /** Credit notes: the invoice they return against. */
@@ -202,18 +205,19 @@ export function SalesPage() {
 
   const refresh = useCallback(async () => {
     try {
-      const [qr, ord, inv, cn, ag, pa] = await Promise.all([
+      const [qr, ord, inv, cn, pa] = await Promise.all([
         window.api.listQuotes({}),
         window.api.listOrders({}),
         window.api.listInvoices({}),
         window.api.listCreditNotes ? window.api.listCreditNotes({}) : Promise.resolve(null),
-        window.api.getARAgings({}),
         window.api.reportsAgingByParty
           ? window.api
               .reportsAgingByParty({ kind: 'ar', asOf: Math.floor(Date.now() / 1000) })
               .catch(() => null)
           : Promise.resolve(null),
       ])
+      // The report has the totals as well; working them out twice takes seconds.
+      const ag = pa?.ok ? null : await window.api.getARAgings({})
       setQuotes(qr.quotes)
       setOrders(ord.orders)
       setInvoices(inv.invoices)
@@ -279,6 +283,7 @@ export function SalesPage() {
         balance: null,
         status: o.status,
         displayStatus: o.status,
+        progress: o.progress,
         isOverdue: false,
         bucket: null,
         invoiceNumber: null,
@@ -343,7 +348,7 @@ export function SalesPage() {
 
   // ── Columns ─────────────────────────────────────────────────────────────
   const buildColumns = useCallback(
-    (opts: { due?: boolean; balance?: boolean; invoiceRef?: boolean }) => {
+    (opts: { due?: boolean; balance?: boolean; invoiceRef?: boolean; progress?: boolean }) => {
       const h = legacyCreateColumnHelper<SalesListRow & RowData>()
       const row = (i: { row: { original: unknown } }) => i.row.original as SalesListRow
       return [
@@ -441,8 +446,13 @@ export function SalesPage() {
           : []),
         h.accessor('displayStatus', {
           header: t('sales.list.status'),
-          size: 170,
-          cell: (i) => <StatusBadge status={i.getValue() as string} raw />,
+          size: opts.progress ? 250 : 170,
+          cell: (i) => (
+            <span className="flex items-center gap-2">
+              <StatusBadge status={i.getValue() as string} raw />
+              <OrderProgress side="sales" value={row(i).progress} />
+            </span>
+          ),
         }),
       ]
     },
@@ -450,7 +460,7 @@ export function SalesPage() {
   )
 
   const quoteColumns = useMemo(() => buildColumns({}), [buildColumns])
-  const orderColumns = useMemo(() => buildColumns({}), [buildColumns])
+  const orderColumns = useMemo(() => buildColumns({ progress: true }), [buildColumns])
   const invoiceColumns = useMemo(() => buildColumns({ due: true, balance: true }), [buildColumns])
   const creditColumns = useMemo(() => buildColumns({ invoiceRef: true }), [buildColumns])
 
@@ -521,15 +531,17 @@ export function SalesPage() {
 
   const onFormSaved = useCallback(
     (kind: SalesDocKind, id: string, andNew: boolean) => {
-      void refresh()
       if (andNew) {
+        void refresh()
         openForm({ kind })
         return
       }
       setTab(KIND_TAB[kind])
       if (route) {
+        // This page goes away: loading its lists would only hold up the next.
         route.navigate(DETAIL_ROUTE[KIND_TAB[kind] as 'invoices'] as 'invoiceDetail', { id })
       } else {
+        void refresh()
         setView({ type: 'list' })
       }
     },
@@ -580,10 +592,9 @@ export function SalesPage() {
         onCustomerCreated={masters.addCustomer}
         onItemCreated={masters.addItem}
         onSaved={(id) => {
-          void refresh()
           setTab('creditNotes')
           if (route) route.navigate('creditNoteDetail', { id })
-          else setView({ type: 'list' })
+          else backToList()
         }}
         onCancel={backToList}
       />

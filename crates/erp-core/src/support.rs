@@ -83,7 +83,7 @@ const REDACTIONS: [(&str, &str); 8] = [
 ];
 
 /// Redact one log file's text: secrets, personal data, profile paths.
-pub(crate) fn redact_log_text(text: &str) -> Result<String, String> {
+pub fn redact_log_text(text: &str) -> Result<String, String> {
     let mut out = text.to_string();
     for (pattern, replacement) in REDACTIONS {
         let expanded = pattern.replace("{ws}", WS).replace("{wi}", WI);
@@ -152,7 +152,12 @@ fn generate(core: &mut Core) -> Result<(String, u64), String> {
     manifest.insert("files".to_string(), json!(files));
     let manifest_json = pretty(&Value::Object(manifest))?;
 
-    let support_dir = data_dir.join(SUPPORT_DIR);
+    // To be sent to someone, so it belongs where people find it.
+    let support_dir = core
+        .host
+        .downloads_dir()
+        .filter(|dir| dir.is_dir())
+        .unwrap_or_else(|| data_dir.join(SUPPORT_DIR));
     fs::create_dir_all(&support_dir).map_err(|error| error.to_string())?;
     let zip_name = format!("support-{}.zip", local_stamp(now));
     let final_path = support_dir.join(&zip_name);
@@ -359,5 +364,105 @@ mod tests {
             redact_log_text(line).expect("redacts"),
             "npwp [tax-id] home /home/***/x\n"
         );
+    }
+
+    fn redact(line: &str) -> String {
+        redact_log_text(line).expect("redacts")
+    }
+
+    // Below: ported from tests/log-pii.test.ts and tests/support-bundle.test.ts.
+
+    #[test]
+    fn redacts_secret_assignments() {
+        for (line, want) in [
+            ("login password=secret123 ok", "login password=*** ok"),
+            ("token=abc123", "token=***"),
+            ("key=xyz", "key=***"),
+            ("secret=hunter2", "secret=***"),
+            (
+                "authorization=Bearer eyJhbGciOiJIUzI1NiJ9",
+                "authorization=***",
+            ),
+            ("cookie=sid123 session=s-9", "cookie=*** session=***"),
+            // Any case, snake_case names, and values with = and & inside.
+            ("Password=S3cret", "Password=***"),
+            ("api_key=abc", "api_key=***"),
+            ("access_token=xyz", "access_token=***"),
+            ("password=secret123&token=abc", "password=***"),
+            (
+                "raw secret=hunter2 password=p@ss token=tok-1 api_key=k9",
+                "raw secret=*** password=*** token=*** api_key=***",
+            ),
+        ] {
+            assert_eq!(redact(line), want);
+        }
+    }
+
+    #[test]
+    fn redacts_json_pairs_bearer_tokens_and_jwts() {
+        assert_eq!(
+            redact(r#"{"password":"hunter2","user":"a"}"#),
+            r#"{"password":"***","user":"a"}"#
+        );
+        assert_eq!(
+            redact("sent Bearer abc.def-123 upstream"),
+            "sent Bearer *** upstream"
+        );
+        assert_eq!(
+            redact("jwt eyJhbGciOiJI.eyJzdWIiOiIx.c2lnbmF0dXJl end"),
+            "jwt *** end"
+        );
+    }
+
+    #[test]
+    fn redacts_emails_phones_npwp_and_nik() {
+        assert_eq!(
+            redact("customer budi@example.co.id created"),
+            "customer [email] created"
+        );
+        assert_eq!(
+            redact("call +62 812-3456-7890 or 081234567890"),
+            "call [phone] or [phone]"
+        );
+        assert_eq!(redact("npwp 01.234.567.8-901.000 ok"), "npwp [tax-id] ok");
+        assert_eq!(redact("nik 3171234567890001"), "nik [tax-id]");
+    }
+
+    #[test]
+    fn leaves_ordinary_text_alone() {
+        for line in [
+            "monkey=banana keyboard=usb",
+            "invoice INV-2026-0001 total=1500000.00 at 2026-10-12T03:00:00Z ts=1789000000000",
+        ] {
+            assert_eq!(redact(line), line);
+        }
+    }
+
+    #[test]
+    fn masks_profile_paths_on_every_system() {
+        assert_eq!(
+            redact("C:\\Users\\alice\\x /home/bob/y /Users/carol/z"),
+            "C:\\Users\\***\\x /home/***/y /Users/***/z"
+        );
+    }
+
+    #[test]
+    fn a_whole_log_leaks_nothing() {
+        let log = redact(
+            "info: customer budi@example.co.id phone 081234567890\n\
+             info: npwp 01.234.567.8-901.000 token=abc123\n\
+             info: opened C:\\Users\\budi\\AppData\\Roaming\\erp\\erp.db\n\
+             info: boot ok",
+        );
+        for leaked in [
+            "budi@example.co.id",
+            "081234567890",
+            "01.234.567.8-901.000",
+            "abc123",
+            "\\budi\\",
+        ] {
+            assert!(!log.contains(leaked), "{leaked} in {log}");
+        }
+        assert!(log.contains("boot ok") && log.contains("[email]"), "{log}");
     }
 }

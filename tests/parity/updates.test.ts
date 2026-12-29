@@ -1,7 +1,7 @@
 /**
  * Parity — update status and install (design D0 + D11, plan global-ready).
  *
- * Runs against the TypeScript backend (oracle) and the Rust port. Neither
+ * Runs against the Rust core. Neither
  * parity backend configures an updater (TS never calls initUpdater, the
  * bridge host answers ("disabled", None) and Err("not ready")), so the
  * status is always `disabled` and install is never ready.
@@ -12,11 +12,9 @@
  *   - no session -> UNAUTHENTICATED on both, staff -> FORBIDDEN on install;
  *   - strict `{}` payloads -> IPC_VALIDATION_FAILED.
  */
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { ADMIN_WINDOW, STAFF_WINDOW, signInBoth } from './fixtures'
 import { BACKENDS, T0 } from './harness'
-
-vi.mock('electron', async () => (await import('./electron-mock')).electronMock)
 
 const NO_SESSION_WINDOW = 9
 

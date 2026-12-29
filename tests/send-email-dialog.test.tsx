@@ -2,12 +2,12 @@
 import { act, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import type { ErpApi } from '../src/preload'
 import { EmailButton } from '../src/renderer/components/mail/EmailButton'
 import { MailLogList } from '../src/renderer/components/mail/MailLogList'
 import { SendEmailDialog } from '../src/renderer/components/mail/SendEmailDialog'
 import { ToastRoot } from '../src/renderer/components/ui/toast'
 import { LocaleProvider } from '../src/renderer/i18n/LocaleProvider'
+import type { ErpApi } from '../src/shared/erp-api'
 
 type Reply = unknown | (() => Promise<unknown>)
 const replies: Record<string, Reply> = {}

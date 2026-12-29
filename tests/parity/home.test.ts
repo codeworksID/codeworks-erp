@@ -2,7 +2,7 @@
  * Parity — the home-screen helpers: notifications:list, search:global and
  * onboarding:getStatus.
  *
- * Runs against the TypeScript backend (oracle) and the Rust port.
+ * Runs against the Rust core.
  *
  * Notifications read the general ledger (AR 1200 / AP 2100), stock levels,
  * draft documents and recurring invoices; the fixtures insert those rows
@@ -17,7 +17,7 @@
  *     deleted rows hidden, per-entity limit, subtitle joining;
  *   - onboarding: counts of live records, company profile flag, no backups.
  */
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import {
   ADMIN_WINDOW,
   DAY,
@@ -39,8 +39,6 @@ import {
   signInBoth,
 } from './fixtures'
 import { BACKENDS, type Backend, T0 } from './harness'
-
-vi.mock('electron', async () => (await import('./electron-mock')).electronMock)
 
 function localMidnight(date: string): number {
   const [y, m, d] = date.split('-').map(Number) as [number, number, number]
@@ -446,7 +444,7 @@ describe.each(BACKENDS)('home helpers ($name backend)', (backend) => {
       })
     })
 
-    it('rounds partial days up for overdue items and down for bills due soon', async () => {
+    it('counts calendar days, whatever the hour', async () => {
       await seedLedger(backend)
       await backend.setNow(T0 + 3600)
       const res = await backend.invoke('notifications:list', {}, STAFF_WINDOW)
@@ -455,8 +453,11 @@ describe.each(BACKENDS)('home helpers ($name backend)', (backend) => {
           res.notifications as Array<{ kind: string; entries: Array<{ id: string; days: number }> }>
         ).map((n) => [n.kind, n.entries])
       )
-      expect(byKind.overdueInvoices?.find((e) => e.id === 'i1')?.days).toBe(11)
-      expect(byKind.billsDueSoon?.map((e) => [e.id, e.days])).toEqual([['b1', 2]])
+      expect(byKind.overdueInvoices?.find((e) => e.id === 'i1')?.days).toBe(10)
+      expect(byKind.billsDueSoon?.map((e) => [e.id, e.days])).toEqual([
+        ['b1', 3],
+        ['b4', 0],
+      ])
     })
   })
 

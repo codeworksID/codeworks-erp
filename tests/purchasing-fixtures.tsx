@@ -9,10 +9,10 @@
  */
 import { render } from '@testing-library/react'
 import { vi } from 'vitest'
-import type { ErpApi } from '../src/preload'
 import { ToastRoot } from '../src/renderer/components/ui/toast'
 import { LocaleProvider } from '../src/renderer/i18n/LocaleProvider'
 import { type RouteKey, RouteProvider, RouteView, useRoute } from '../src/renderer/router'
+import type { ErpApi } from '../src/shared/erp-api'
 
 export const SUPPLIERS = [
   {

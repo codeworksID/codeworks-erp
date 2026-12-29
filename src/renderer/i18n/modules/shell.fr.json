@@ -1,7 +1,8 @@
 {
-  "trash.title": "Récemment supprimés",
-  "trash.pageTitle": "Récemment supprimés",
+  "trash.title": "Corbeille",
+  "trash.pageTitle": "Corbeille",
   "trash.pageSubtitle": "Les enregistrements supprimés restent ici pour qu’un administrateur puisse les restaurer.",
+  "trash.olderLeftOut": "Les suppressions plus anciennes ne sont pas affichées ici. Le journal d'audit les contient toutes.",
   "trash.refresh": "Actualiser",
   "trash.column.module": "Module",
   "trash.column.code": "Code / Numéro",
@@ -44,7 +45,6 @@
   "login.feature.stock.title": "Stock en temps réel",
   "login.feature.stock.body": "Stock multi-entrepôts valorisé au coût moyen pondéré, avec inventaires et transferts entre entrepôts.",
   "login.forgotTitle": "Mot de passe oublié ?",
-  "login.forgotBody": "Demandez à votre administrateur de le réinitialiser depuis Paramètres › Utilisateurs.",
   "login.devAccounts": "Comptes de développement :",
   "login.devAdmin": "Admin :",
   "login.devStaff": "Personnel :",

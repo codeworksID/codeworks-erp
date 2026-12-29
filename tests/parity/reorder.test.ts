@@ -2,7 +2,7 @@
  * Parity — reorder rules, suggestions and one-click draft purchase orders
  * (plan stock-tracking).
  *
- * Covered, on both backends:
+ * Covered:
  *   - reorder:saveRule (upsert) / listRules / deleteRule with refusals;
  *   - reorder:suggestions: on hand + on order at or below the reorder level;
  *     suggestedQty = max(reorderQty, level − (on hand + on order)); on order
@@ -16,7 +16,7 @@
  *     warehouse link row; all or nothing on a bad line;
  *   - payload validation.
  */
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { signInBoth } from './fixtures'
 import { BACKENDS, type Envelope, T0 } from './harness'
 import {
@@ -37,8 +37,6 @@ import {
   WH,
   WH2,
 } from './stock-kit'
-
-vi.mock('electron', async () => (await import('./electron-mock')).electronMock)
 
 describe.each(BACKENDS)('reorder ($name backend)', (backend) => {
   beforeEach(async () => {

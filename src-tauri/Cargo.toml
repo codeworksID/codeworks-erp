@@ -3,6 +3,10 @@ name = "erp-desktop"
 version = "0.1.0"
 edition = "2021"
 
+[features]
+# Lets an optimised build use throwaway folders in tests. Never set it for a release.
+test-hooks = []
+
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
 
@@ -10,14 +14,16 @@ tauri-build = { version = "2", features = [] }
 tauri = { version = "2", features = [] }
 tauri-plugin-dialog = "2"
 tauri-plugin-opener = "2"
+tauri-plugin-single-instance = "2"
 tauri-plugin-updater = "2"
 ureq = { version = "2", default-features = false, features = ["tls"] }
 serde_json = "1"
+base64ct = { version = "1", features = ["alloc"] }
 lettre = { version = "0.11.26", default-features = false, features = ["smtp-transport", "builder", "hostname", "rustls", "ring", "rustls-platform-verifier"] }
 erp-core = { path = "../crates/erp-core" }
 
 [target.'cfg(target_os = "windows")'.dependencies]
 webview2-com = "0.39"
-windows = { version = "0.62", features = ["Win32_Foundation"] }
+windows = { version = "0.62", features = ["Win32_Foundation", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
 
 [workspace]

@@ -4,13 +4,13 @@
  * statement and debit notes (retur pembelian). Part 1 is
  * purchasing.test.ts (POs, bills, posting, print-out, the guard).
  *
- * Runs against the TypeScript backend (oracle) and the Rust port.
+ * Runs against the Rust core.
  *
  * Clock frozen at T0 (2027-01-15T08:00Z). Period-lock cases book on
  * 2026-12-26 against a close through 2027-01-05, which holds in every zone.
  * The aging buckets work on whole UTC seconds (no local time).
  */
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import {
   ADMIN_WINDOW,
   DAY,
@@ -54,14 +54,6 @@ import {
   VENDOR_BILL_KEYS,
   WH,
 } from './purchasing-kit'
-
-vi.mock('electron', async () => {
-  const { electronMock } = await import('./electron-mock')
-  const { tmpdir: tmp } = await import('node:os')
-  const { join: j } = await import('node:path')
-  const dir = j(tmp(), 'erp-parity-ts-purchasing-corners')
-  return { ...electronMock, app: { ...electronMock.app, getPath: () => dir } }
-})
 
 const OLD = T0 - 20 * DAY
 const BILL = 'BILL-001/2027'
@@ -1109,11 +1101,11 @@ describe.each(BACKENDS)('purchasing corners ($name backend)', (backend) => {
         })
       await small(T0) // due today: current
       await small(T0 - 30 * DAY) // exactly 30 days: 1–30
-      await small(T0 - 30 * DAY - 1) // 30 days and a second: 31–60
+      await small(T0 - 31 * DAY) // 31 days: 31–60
       await small(T0 - 61 * DAY)
       await small(T0 - 91 * DAY)
       const part = await createPostedBill(backend, { issuedAtUtc: T0 - DAY, dueAtUtc: T0 + DAY })
-      await pay(backend, part, '74826.5', { paidAtUtc: T0 - 1 })
+      await pay(backend, part, '74826.5', { paidAtUtc: T0 })
       // Not in the aging: a draft, a void bill, a fully paid bill.
       await createBill(backend)
       const voided = await createPostedBill(backend)
@@ -1140,12 +1132,12 @@ describe.each(BACKENDS)('purchasing corners ($name backend)', (backend) => {
         'total',
       ])
       // Before the partial payment and before the recent bills were booked.
-      expect(await call('purchasing:getAPAgings', { asOf: T0 - 2 })).toEqual(
+      expect(await call('purchasing:getAPAgings', { asOf: T0 - DAY })).toEqual(
         aging(
-          T0 - 2,
-          // Two seconds earlier the 30-days-and-a-second bill is still within 30 days.
-          ['174926.5000', '200.0000', '0.0000', '100.0000', '100.0000'],
-          [2, 2, 0, 1, 1],
+          T0 - DAY,
+          // A day earlier every bill is one day less late: 31 → 30, 61 → 60, 91 → 90.
+          ['174926.5000', '200.0000', '100.0000', '100.0000', '0.0000'],
+          [2, 2, 1, 1, 0],
           '175326.5000'
         )
       )

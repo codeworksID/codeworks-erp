@@ -5,16 +5,18 @@
 //! [`line_to_base`] and every addition is rounded to 20 significant digits,
 //! exactly like `decimal.js`. Outputs are `toFixed(4)` strings.
 
+use std::collections::HashMap;
+
 use rusqlite::{params, Connection, OptionalExtension};
 use rust_decimal::Decimal;
 use serde_json::{json, Value};
 
-use super::buckets::{auto_granularity, bucket_key, enumerate_buckets, Granularity};
+use super::buckets::{auto_granularity, enumerate_buckets, listed_key, Granularity};
 use super::ReportError;
 use crate::accounting::{line_to_base, resolve_document_link};
 use crate::bank;
 use crate::jsfmt::{parse_decimal, round_significant};
-use crate::localtime::local_midnight;
+use crate::localtime::{day_end, local_midnight, oldest_day_first};
 use crate::money::money;
 
 const MIN_SAFE_INTEGER: i64 = -9_007_199_254_740_991;
@@ -91,6 +93,7 @@ fn find_account<'a>(accounts: &'a [Account], id: &str) -> Option<&'a Account> {
     accounts.iter().find(|account| account.id == id)
 }
 
+#[derive(Clone)]
 struct LineRow {
     entry_id: String,
     ts_utc: i64,
@@ -106,6 +109,21 @@ fn lines_in_range(
     from: Option<i64>,
     to: i64,
 ) -> Result<Vec<LineRow>, ReportError> {
+    let mut lines = Vec::new();
+    each_line(conn, from, to, |line| {
+        lines.push(line.clone());
+        Ok(())
+    })?;
+    Ok(lines)
+}
+
+/// Every live line dated `from..=to`, oldest first, one at a time.
+fn each_line(
+    conn: &Connection,
+    from: Option<i64>,
+    to: i64,
+    mut visit: impl FnMut(&LineRow) -> Result<(), ReportError>,
+) -> Result<(), ReportError> {
     let mut statement = conn.prepare(
         "SELECT e.id AS entry_id, e.ts_utc, l.account_id, l.debit, l.credit, l.currency_code, l.fx_rate_locked
          FROM journal_entry_lines l JOIN journal_entries e ON e.id = l.journal_entry_id
@@ -123,23 +141,22 @@ fn lines_in_range(
             fx_rate_locked: row.get(6)?,
         })
     })?;
-    let mut lines = Vec::new();
     for row in rows {
-        lines.push(row?);
+        visit(&row?)?;
     }
-    Ok(lines)
+    Ok(())
 }
 
 /// Base-currency debit − credit of one line.
-fn net_of(conn: &Connection, line: &LineRow) -> Result<Decimal, ReportError> {
+fn net_of(base: &str, line: &LineRow) -> Result<Decimal, ReportError> {
     let debit = line_to_base(
-        conn,
+        base,
         &parse_decimal(&line.debit)?,
         &line.currency_code,
         &line.fx_rate_locked,
     )?;
     let credit = line_to_base(
-        conn,
+        base,
         &parse_decimal(&line.credit)?,
         &line.currency_code,
         &line.fx_rate_locked,
@@ -152,16 +169,46 @@ fn net_by_account(
     conn: &Connection,
     from: Option<i64>,
     to: i64,
-) -> Result<Vec<(String, Decimal)>, ReportError> {
-    let mut out: Vec<(String, Decimal)> = Vec::new();
-    for line in lines_in_range(conn, from, to)? {
-        let net = net_of(conn, &line)?;
-        match out.iter().position(|(id, _)| id == &line.account_id) {
-            Some(index) => out[index].1 = d_add(out[index].1, net)?,
-            None => out.push((line.account_id.clone(), net)),
+) -> Result<AccountTotals, ReportError> {
+    let mut nets = AccountNets::default();
+    let base = crate::region::base_currency(conn);
+    each_line(conn, from, to, |line| nets.add(&base, line))?;
+    Ok(nets.0)
+}
+
+/// [`net_by_account`] from the start up to `cut` and up to `to` (`cut <= to`)
+/// in one pass: the lines come oldest first, so the first is a prefix.
+fn net_by_account_twice(
+    conn: &Connection,
+    cut: i64,
+    to: i64,
+) -> Result<(AccountTotals, AccountTotals), ReportError> {
+    let mut nets = AccountNets::default();
+    let mut at_cut = None;
+    let base = crate::region::base_currency(conn);
+    each_line(conn, None, to, |line| {
+        if line.ts_utc > cut && at_cut.is_none() {
+            at_cut = Some(nets.0.clone());
         }
+        nets.add(&base, line)
+    })?;
+    Ok((at_cut.unwrap_or_else(|| nets.0.clone()), nets.0))
+}
+
+type AccountTotals = Vec<(String, Decimal)>;
+
+#[derive(Default)]
+struct AccountNets(AccountTotals);
+
+impl AccountNets {
+    fn add(&mut self, base: &str, line: &LineRow) -> Result<(), ReportError> {
+        let net = net_of(base, line)?;
+        match self.0.iter_mut().find(|(id, _)| id == &line.account_id) {
+            Some((_, total)) => *total = d_add(*total, net)?,
+            None => self.0.push((line.account_id.clone(), net)),
+        }
+        Ok(())
     }
-    Ok(out)
 }
 
 // ── Profit & loss ─────────────────────────────────────────────────────────
@@ -274,8 +321,20 @@ fn profit_loss_value(
     to: i64,
     compare: Option<(i64, i64)>,
 ) -> Result<Value, ReportError> {
+    let nets = net_by_account(conn, Some(from), to)?;
+    profit_loss_from(conn, from, to, &nets, compare)
+}
+
+/// The profit and loss of a period whose account totals are already known.
+fn profit_loss_from(
+    conn: &Connection,
+    from: i64,
+    to: i64,
+    nets: &[(String, Decimal)],
+    compare: Option<(i64, i64)>,
+) -> Result<Value, ReportError> {
     let accounts = load_accounts(conn)?;
-    let current = pl_sums(&accounts, &net_by_account(conn, Some(from), to)?)?;
+    let current = pl_sums(&accounts, nets)?;
     let comparison = match compare {
         Some((compare_from, compare_to)) => Some(pl_sums(
             &accounts,
@@ -394,8 +453,7 @@ pub(super) fn balance_sheet(conn: &Connection, payload: &Value) -> Result<Value,
     let as_of = integer(payload, "asOf");
     let accounts = load_accounts(conn)?;
     let fy_start = fiscal_year_start(conn, as_of);
-    let nets = net_by_account(conn, None, as_of)?;
-    let prior_nets = net_by_account(conn, None, fy_start - 1)?;
+    let (prior_nets, nets) = net_by_account_twice(conn, fy_start - 1, day_end(as_of))?;
     let retained = earnings_of(&accounts, &prior_nets)?;
     let current_year = d_sub(earnings_of(&accounts, &nets)?, retained)?;
 
@@ -556,17 +614,21 @@ pub(super) fn cash_flow(
         .map(|account| account.id.as_str())
         .collect();
 
-    let opening_nets = net_by_account(conn, None, from - 1)?;
-    let closing_nets = net_by_account(conn, None, to)?;
+    let (opening_nets, closing_nets) = net_by_account_twice(conn, from - 1, to)?;
 
     let mut inflow = [Decimal::ZERO; 5];
     let mut outflow = [Decimal::ZERO; 5];
+    let base = crate::region::base_currency(conn);
     let lines = lines_in_range(conn, Some(from), to)?;
-    let mut by_entry: Vec<(String, Vec<usize>)> = Vec::new();
+    let mut by_entry: Vec<(&str, Vec<usize>)> = Vec::new();
+    let mut position_of: HashMap<&str, usize> = HashMap::new();
     for (index, line) in lines.iter().enumerate() {
-        match by_entry.iter().position(|(id, _)| id == &line.entry_id) {
-            Some(position) => by_entry[position].1.push(index),
-            None => by_entry.push((line.entry_id.clone(), vec![index])),
+        match position_of.get(line.entry_id.as_str()) {
+            Some(&position) => by_entry[position].1.push(index),
+            None => {
+                position_of.insert(&line.entry_id, by_entry.len());
+                by_entry.push((&line.entry_id, vec![index]));
+            }
         }
     }
     for (entry_id, indexes) in by_entry {
@@ -575,7 +637,7 @@ pub(super) fn cash_flow(
         for index in indexes {
             let line = &lines[index];
             if cash_set.contains(&line.account_id.as_str()) {
-                cash_net = d_add(cash_net, net_of(conn, line)?)?;
+                cash_net = d_add(cash_net, net_of(&base, line)?)?;
             } else if let Some(account) = find_account(&accounts, &line.account_id) {
                 counterparts.push(account);
             }
@@ -671,6 +733,7 @@ pub(super) fn general_ledger(conn: &Connection, payload: &Value) -> Result<Value
         -1
     };
 
+    let base = crate::region::base_currency(conn);
     let mut opening = Decimal::ZERO;
     {
         let mut statement = conn.prepare(
@@ -690,19 +753,19 @@ pub(super) fn general_ledger(conn: &Connection, payload: &Value) -> Result<Value
             })
         })?;
         for row in rows {
-            opening = d_add(opening, net_of(conn, &row?)?)?;
+            opening = d_add(opening, net_of(&base, &row?)?)?;
         }
     }
 
     let mut statement = conn.prepare(
         "SELECT l.id AS line_id, e.id AS entry_id, e.ts_utc, e.memo, e.ref_type, e.ref_id,
-                l.debit, l.credit, l.currency_code, l.fx_rate_locked
+                l.debit, l.credit, l.currency_code, l.fx_rate_locked, e.rowid
          FROM journal_entry_lines l JOIN journal_entries e ON e.id = l.journal_entry_id
          WHERE l.account_id = ? AND e.deleted_at IS NULL AND e.ts_utc >= ? AND e.ts_utc <= ?
-         ORDER BY e.ts_utc ASC, e.created_at ASC, l.rowid ASC",
+         ORDER BY l.rowid ASC",
     )?;
     let rows = statement.query_map(params![id, from, to], |row| {
-        Ok((
+        let line = (
             row.get::<_, String>(0)?,
             row.get::<_, String>(1)?,
             row.get::<_, i64>(2)?,
@@ -713,8 +776,11 @@ pub(super) fn general_ledger(conn: &Connection, payload: &Value) -> Result<Value
             row.get::<_, String>(7)?,
             row.get::<_, String>(8)?,
             row.get::<_, String>(9)?,
-        ))
+        );
+        Ok((line.2, row.get(10)?, line))
     })?;
+    // The sort is stable, so the lines of one entry keep their order.
+    let rows = oldest_day_first(rows.collect::<rusqlite::Result<Vec<_>>>()?);
 
     let sign_decimal = Decimal::from(sign);
     let mut running = d_mul(opening, sign_decimal)?;
@@ -733,9 +799,9 @@ pub(super) fn general_ledger(conn: &Connection, payload: &Value) -> Result<Value
             credit_text,
             currency,
             rate,
-        ) = row?;
-        let debit = line_to_base(conn, &parse_decimal(&debit_text)?, &currency, &rate)?;
-        let credit = line_to_base(conn, &parse_decimal(&credit_text)?, &currency, &rate)?;
+        ) = row;
+        let debit = line_to_base(&base, &parse_decimal(&debit_text)?, &currency, &rate)?;
+        let credit = line_to_base(&base, &parse_decimal(&credit_text)?, &currency, &rate)?;
         total_debit = d_add(total_debit, debit)?;
         total_credit = d_add(total_credit, credit)?;
         running = d_add(running, d_mul(d_sub(debit, credit)?, sign_decimal)?)?;
@@ -805,10 +871,14 @@ pub(super) fn aging_by_party(
     let open = crate::accounting_reports::list_open_items(conn, spec, as_of)?;
 
     let mut groups: Vec<(String, String, Vec<usize>)> = Vec::new();
+    let mut group_of: HashMap<&str, usize> = HashMap::new();
     for (index, item) in open.iter().enumerate() {
-        match groups.iter().position(|(id, _, _)| id == &item.party_id) {
-            Some(position) => groups[position].2.push(index),
-            None => groups.push((item.party_id.clone(), item.party_name.clone(), vec![index])),
+        match group_of.get(item.party_id.as_str()) {
+            Some(&position) => groups[position].2.push(index),
+            None => {
+                group_of.insert(&item.party_id, groups.len());
+                groups.push((item.party_id.clone(), item.party_name.clone(), vec![index]));
+            }
         }
     }
 
@@ -910,7 +980,7 @@ fn balance_of(
          FROM journal_entry_lines l JOIN journal_entries e ON e.id = l.journal_entry_id
          WHERE l.account_id = ? AND e.deleted_at IS NULL AND e.ts_utc <= ?",
     )?;
-    let rows = statement.query_map(params![account.id, to], |row| {
+    let rows = statement.query_map(params![account.id, day_end(to)], |row| {
         Ok(LineRow {
             entry_id: String::new(),
             ts_utc: 0,
@@ -921,9 +991,10 @@ fn balance_of(
             fx_rate_locked: row.get(3)?,
         })
     })?;
+    let base = crate::region::base_currency(conn);
     let mut total = Decimal::ZERO;
     for row in rows {
-        total = d_add(total, net_of(conn, &row?)?)?;
+        total = d_add(total, net_of(&base, &row?)?)?;
     }
     Ok(total)
 }
@@ -952,21 +1023,23 @@ pub(super) fn dashboard_summary(
     let from = integer(payload, "from");
     let to = integer(payload, "to");
     let accounts = load_accounts(conn)?;
-    let pl = profit_loss_value(conn, from, to, None)?;
 
     let granularity = auto_granularity(from, to);
     let buckets = enumerate_buckets(from, to, granularity);
     let mut revenue_by_key: Vec<(String, Decimal)> = Vec::new();
     let mut expense_by_key: Vec<(String, Decimal)> = Vec::new();
-    for line in lines_in_range(conn, Some(from), to)? {
+    let base = crate::region::base_currency(conn);
+    let mut nets = AccountNets::default();
+    for line in &lines_in_range(conn, Some(from), to)? {
+        nets.add(&base, line)?;
         let Some(account) = find_account(&accounts, &line.account_id) else {
             continue;
         };
         let Some(section) = pl_section_of(account) else {
             continue;
         };
-        let key = bucket_key(line.ts_utc, granularity);
-        let amount = pl_amount(section, net_of(conn, &line)?);
+        let key = listed_key(&buckets, line.ts_utc, granularity);
+        let amount = pl_amount(section, net_of(&base, line)?);
         match section {
             PlSection::Revenue => match revenue_by_key.iter().position(|(k, _)| k == &key) {
                 Some(index) => revenue_by_key[index].1 = d_add(revenue_by_key[index].1, amount)?,
@@ -982,6 +1055,7 @@ pub(super) fn dashboard_summary(
             },
         }
     }
+    let pl = profit_loss_from(conn, from, to, &nets.0, None)?;
     let mut series = Vec::new();
     for bucket in &buckets {
         let revenue = revenue_by_key

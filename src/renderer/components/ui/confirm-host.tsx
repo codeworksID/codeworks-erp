@@ -15,6 +15,8 @@ export interface ConfirmRequest {
   /** The button that goes ahead: name the action ("Delete"). */
   confirm: string
   cancel?: string | undefined
+  /** Red ('destructive') unless the action loses nothing. */
+  variant?: 'default' | 'destructive' | undefined
 }
 
 type Pending = ConfirmRequest & { resolve: (yes: boolean) => void }
@@ -79,7 +81,7 @@ export function ConfirmHost() {
       onOpenChange={(open) => !open && answer(false)}
       title={pending.title}
       description={pending.body}
-      variant="destructive"
+      variant={pending.variant ?? 'destructive'}
       confirmLabel={pending.confirm}
       cancelLabel={pending.cancel}
       onConfirm={() => answer(true)}

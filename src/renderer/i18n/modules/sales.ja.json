@@ -555,5 +555,13 @@
   "projects.form.pph42@world": "顧客の源泉徴収 %",
   "projects.form.pph42Hint@world": "顧客が全額を支払う場合は0を入力します。",
   "projects.wh.pph42@world": "源泉徴収",
-  "projects.wh.hint42@world": "顧客が税を差し引いて残額を支払った場合はここで記録します。請求書は消込されます。源泉徴収票を保管してください。"
+  "projects.wh.hint42@world": "顧客が税を差し引いて残額を支払った場合はここで記録します。請求書は消込されます。源泉徴収票を保管してください。",
+  "sales.creditNote.taxFromInvoice": "（請求書と同じ）",
+  "sales.progress.partly_delivered": "一部納品済み",
+  "sales.progress.delivered": "納品済み・未請求",
+  "sales.progress.partly_invoiced": "一部請求済み",
+  "sales.progress.services_left": "サービス未請求",
+  "sales.detail.invoiceDelivery": "{number} の請求書を作成",
+  "sales.detail.deliveryInvoiced": "請求書を下書きとして保存しました",
+  "sales.detail.openDeliveries": "納品書を開く"
 }

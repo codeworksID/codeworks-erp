@@ -22,7 +22,7 @@ import {
 } from '@renderer/components/ui/dialog'
 import { FilterChips } from '@renderer/components/ui/filter-chips'
 import { useT } from '@renderer/i18n/LocaleProvider'
-import { dateInputToEpochSeconds, useFormatters } from '@renderer/lib/format'
+import { compareDays, dateInputToEpochSeconds, useFormatters } from '@renderer/lib/format'
 import { DateCell, MoneyCell } from '@renderer/pages/shared/Field'
 import { baseCurrency } from '@renderer/state/Region'
 import type { Account, JournalEntry } from '@shared/ipc'
@@ -30,7 +30,7 @@ import type { RowData } from '@tanstack/react-table'
 import { legacyCreateColumnHelper } from '@tanstack/react-table/legacy'
 import Decimal from 'decimal.js'
 import { Eye, Pencil, Plus } from 'lucide-react'
-import { useCallback, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { JournalRefLink } from './JournalRefLink'
 import { isVoidRef, parseMemoDocNumber, refKind, refKindLabelKey } from './journalRefs'
 
@@ -88,11 +88,25 @@ export interface JournalTabProps {
   entries: readonly JournalEntry[]
   accounts: readonly Account[]
   loading: boolean
+  /** `entries` are only the newest ones. */
+  hasOlder?: boolean
+  loadingOlder?: boolean
+  /** Load the entries since this moment, or all of them (null). */
+  onLoadOlder?: (fromTs: number | null) => Promise<void>
   onNew: () => void
   onEdit: (entry: JournalEntry) => void
 }
 
-export function JournalTab({ entries, accounts, loading, onNew, onEdit }: JournalTabProps) {
+export function JournalTab({
+  entries,
+  accounts,
+  loading,
+  hasOlder = false,
+  loadingOlder = false,
+  onLoadOlder,
+  onNew,
+  onEdit,
+}: JournalTabProps) {
   const t = useT()
   const f = useFormatters()
   const [origin, setOrigin] = useState<string[]>([])
@@ -106,7 +120,7 @@ export function JournalTab({ entries, accounts, loading, onNew, onEdit }: Journa
     () =>
       entries
         .slice()
-        .sort((a, b) => b.tsUtc - a.tsUtc)
+        .sort((a, b) => compareDays(b.tsUtc, a.tsUtc))
         .map((j) => {
           let debit = new Decimal(0)
           const names: string[] = []
@@ -143,6 +157,23 @@ export function JournalTab({ entries, accounts, loading, onNew, onEdit }: Journa
 
   const fromTs = dateInputToEpochSeconds(range.from)
   const toTs = dateInputToEpochSeconds(range.to, { endOfDay: true })
+
+  // Days before the oldest loaded entry are fetched when they are asked for.
+  // Its own day may not be complete either.
+  const oldestTs = entries.at(-1)?.tsUtc ?? null
+  const needsFrom = range.from || range.to ? (fromTs ?? 0) : null
+  const isRangeOpen =
+    hasOlder && needsFrom !== null && oldestTs !== null && compareDays(oldestTs, needsFrom) >= 0
+  // Asked once per range: after a failure the notice offers to try again.
+  const askedFor = useRef<number | null>(null)
+  useEffect(() => {
+    if (!isRangeOpen) askedFor.current = null
+    else if (!loadingOlder && askedFor.current !== needsFrom) {
+      askedFor.current = needsFrom
+      void onLoadOlder?.(needsFrom === 0 ? null : needsFrom)
+    }
+  }, [isRangeOpen, loadingOlder, needsFrom, onLoadOlder])
+
   const filterFn = useCallback(
     (r: JournalRow) => {
       if (origin.length > 0 && !origin.includes(r.isManual ? 'manual' : 'system')) return false
@@ -159,6 +190,8 @@ export function JournalTab({ entries, accounts, loading, onNew, onEdit }: Journa
       helper.accessor('tsUtc', {
         header: t('accounting.date'),
         size: 120,
+        sortFn: (a, b) =>
+          compareDays((a.original as JournalRow).tsUtc, (b.original as JournalRow).tsUtc),
         cell: (info) => <DateCell value={info.getValue()} />,
       }),
       helper.accessor('source', {
@@ -286,6 +319,31 @@ export function JournalTab({ entries, accounts, loading, onNew, onEdit }: Journa
         </div>
       </div>
 
+      {hasOlder && (loadingOlder || needsFrom === null || isRangeOpen) && (
+        <div
+          role="status"
+          className="flex flex-wrap items-center justify-between gap-2 rounded-md border bg-muted/40 px-3 py-2 text-sm"
+          data-testid="accounting-journal-older"
+        >
+          <span>
+            {loadingOlder
+              ? t('accounting.older.loading')
+              : t('accounting.older.notice', { count: entries.length })}
+          </span>
+          {!loadingOlder && (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => void onLoadOlder?.(null)}
+              data-testid="accounting-journal-load-all"
+            >
+              {t('accounting.older.loadAll')}
+            </Button>
+          )}
+        </div>
+      )}
+
       <div className="flex min-h-0 flex-1 flex-col" data-testid="accounting-journal-table">
         <DataTable<JournalRow>
           columns={columns}
@@ -353,7 +411,7 @@ function JournalDetailDialog({
               <Badge variant="destructive">{t('accounting.difference')}</Badge>
             )}
           </DialogTitle>
-          <DialogDescription>{entry ? f.dateTime(entry.tsUtc) : ''}</DialogDescription>
+          <DialogDescription>{entry ? f.date(entry.tsUtc) : ''}</DialogDescription>
         </DialogHeader>
         {entry && (
           <div className="flex flex-col gap-4" data-testid="accounting-journal-detail">

@@ -32,6 +32,7 @@ import { Field } from '@renderer/pages/shared/Field'
 import type { OffsiteStatusInfo } from '@shared/ipc-modules/offsite'
 import { CheckCircle2, Cloud, FolderOpen, TriangleAlert, Upload } from 'lucide-react'
 import { useCallback, useEffect, useState } from 'react'
+import { backupReason, isBackupReason } from './RestorePanel'
 
 const SUBFOLDER = 'CodeWorks ERP Backup'
 
@@ -89,7 +90,9 @@ export function OffsiteCard({ onCopied }: { onCopied: () => void }) {
     const res = await window.api.call('offsite:copyNow', {})
     setBusy(false)
     await load()
-    if (!res.ok) return fail(plainError(res))
+    if (!res.ok) {
+      return fail(isBackupReason(res.message) ? backupReason(t, res.message) : plainError(res))
+    }
     toast?.({ title: t('offsite.copied') })
     onCopied()
   }

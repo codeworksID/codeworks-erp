@@ -4,7 +4,9 @@
  *
  * Quote actions: draft → Ubah · Kirim · Tolak; sent → Tolak · Terima;
  * accepted → Tolak · Buat Pesanan · Buat Faktur. Order actions: draft →
- * Batalkan · Ubah · Konfirmasi; confirmed → Batalkan · Buat Faktur.
+ * Batalkan · Ubah · Konfirmasi; confirmed → Batalkan · Buat Faktur. Goods
+ * shipped with a delivery note are invoiced from that note instead: one click
+ * makes the invoice of the oldest note without one.
  * Always: Duplikat · Cetak. Conversions open the full-page form on the
  * Sales page prefilled with this document's lines.
  */
@@ -17,6 +19,7 @@ import {
   DocumentTotals,
   type LinkedDocumentItem,
   LinkedDocuments,
+  OrderProgress,
 } from '@renderer/components/documents'
 import { MailLogList } from '@renderer/components/mail/MailLogList'
 import { StatusBadge } from '@renderer/components/StatusBadge'
@@ -24,10 +27,10 @@ import { Button } from '@renderer/components/ui/button'
 import { ConfirmDialog } from '@renderer/components/ui/confirm-dialog'
 import { useOptionalToast } from '@renderer/components/ui/toast'
 import { useT } from '@renderer/i18n/LocaleProvider'
-import { businessErrorMessage } from '@renderer/lib/businessErrors'
 import { docNumberOf } from '@renderer/lib/documentModels'
 import type { DocumentModel } from '@renderer/lib/documentTemplateEngine'
 import { plainError } from '@renderer/lib/plainError'
+import { StatusPill } from '@renderer/pages/commerce/kit'
 import { DateCell } from '@renderer/pages/shared/Field'
 import { useBreadcrumbLabel, useOptionalRoute } from '@renderer/router'
 import type {
@@ -38,6 +41,7 @@ import type {
   SalesQuote,
   SalesQuoteStatus,
 } from '@shared/ipc'
+import type { DeliveryInfo } from '@shared/ipc-modules/fulfilment'
 import {
   Check,
   Copy,
@@ -48,10 +52,12 @@ import {
   Send,
   ShoppingCart,
   Trash2,
+  Truck,
   XCircle,
 } from 'lucide-react'
 import { type ReactNode, useCallback, useEffect, useState } from 'react'
 import { DetailShell } from './DetailShell'
+import { salesErrorMessage } from './salesData'
 import { requestSalesIntent } from './salesIntent'
 import { quoteOrOrderToDocument } from './salesPrint'
 import { useSalesMasters } from './useSalesMasters'
@@ -75,6 +81,7 @@ export function QuoteOrderDetail({ kind }: QuoteOrderDetailProps) {
   const [doc, setDoc] = useState<Doc | null>(null)
   const [lines, setLines] = useState<DocumentLine[]>([])
   const [invoices, setInvoices] = useState<SalesInvoice[]>([])
+  const [deliveries, setDeliveries] = useState<DeliveryInfo[]>([])
   const [loading, setLoading] = useState(true)
   const [notFound, setNotFound] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -99,6 +106,10 @@ export function QuoteOrderDetail({ kind }: QuoteOrderDetailProps) {
       setDoc(d)
       setLines(res.lines)
       setNotFound(false)
+      const notes = isQuote
+        ? null
+        : await window.api.call('delivery:list', { salesOrderId: d.id }).catch(() => null)
+      setDeliveries(notes?.ok ? notes.deliveries.filter((n) => n.status !== 'void') : [])
       const inv = await window.api.listInvoices({ customerId: d.customerId }).catch(() => null)
       setInvoices(
         (inv?.invoices ?? []).filter((i) =>
@@ -144,7 +155,7 @@ export function QuoteOrderDetail({ kind }: QuoteOrderDetailProps) {
       if (!res.ok) {
         toast?.({
           title: t('sales.detail.actionFailed'),
-          description: businessErrorMessage(t, res),
+          description: salesErrorMessage(t, res),
           variant: 'destructive',
         })
         return false
@@ -164,6 +175,32 @@ export function QuoteOrderDetail({ kind }: QuoteOrderDetailProps) {
     }
   }
 
+  /** The invoice of a delivery note: its quantities at the prices of this order. */
+  const invoiceDelivery = async (delivery: DeliveryInfo) => {
+    setBusy(true)
+    try {
+      const res = await window.api.call('delivery:invoice', { id: delivery.id })
+      if (!res.ok) {
+        toast?.({
+          title: t('sales.detail.actionFailed'),
+          description: salesErrorMessage(t, res),
+          variant: 'destructive',
+        })
+        return
+      }
+      toast?.({ title: t('sales.detail.deliveryInvoiced') })
+      route?.navigate('invoiceDetail', { id: res.invoiceId })
+    } catch (err) {
+      toast?.({
+        title: t('sales.detail.actionFailed'),
+        description: plainError(err),
+        variant: 'destructive',
+      })
+    } finally {
+      setBusy(false)
+    }
+  }
+
   const runDelete = async (): Promise<boolean> => {
     if (!doc) return false
     setBusy(true)
@@ -174,7 +211,7 @@ export function QuoteOrderDetail({ kind }: QuoteOrderDetailProps) {
       if (!res.ok) {
         toast?.({
           title: t('sales.detail.actionFailed'),
-          description: businessErrorMessage(t, res),
+          description: salesErrorMessage(t, res),
           variant: 'destructive',
         })
         return false
@@ -345,7 +382,30 @@ export function QuoteOrderDetail({ kind }: QuoteOrderDetailProps) {
           'primary'
         )
       )
-    if (status === 'confirmed')
+    // The list comes newest first; the oldest open note is invoiced first.
+    const uninvoiced = deliveries.filter((d) => d.status === 'shipped').at(-1)
+    const servicesLeft = 'progress' in doc && doc.progress === 'services_left'
+    if (status === 'confirmed' && uninvoiced)
+      actions.push(
+        btn(
+          'invoice-delivery',
+          t('sales.detail.invoiceDelivery', { number: uninvoiced.documentNumber ?? '' }),
+          <Receipt className="h-4 w-4" />,
+          () => void invoiceDelivery(uninvoiced),
+          'primary'
+        )
+      )
+    else if (status === 'confirmed' && deliveries.length > 0 && !servicesLeft)
+      actions.push(
+        btn(
+          'open-deliveries',
+          t('sales.detail.openDeliveries'),
+          <Truck className="h-4 w-4" />,
+          () => openSalesWith({ tab: 'deliveries' }),
+          'primary'
+        )
+      )
+    else if (status === 'confirmed')
       actions.push(
         btn(
           'to-invoice',
@@ -357,7 +417,16 @@ export function QuoteOrderDetail({ kind }: QuoteOrderDetailProps) {
       )
   }
 
-  const linked: LinkedDocumentItem[] = invoices.map((i) => ({
+  const linkedDeliveries: LinkedDocumentItem[] = deliveries.map((d) => ({
+    key: `do-${d.id}`,
+    kind: 'order',
+    kindLabel: t('accounting.ref.delivery_order'),
+    number: d.documentNumber ?? '–',
+    badge: <StatusPill status={d.status} />,
+    date: d.issuedAtUtc,
+    onOpen: () => openSalesWith({ tab: 'deliveries' }),
+  }))
+  const linkedInvoices: LinkedDocumentItem[] = invoices.map((i) => ({
     key: `inv-${i.id}`,
     kind: 'invoice',
     number: docNumberOf(i),
@@ -387,7 +456,10 @@ export function QuoteOrderDetail({ kind }: QuoteOrderDetailProps) {
         testId={testId}
         side={
           <>
-            <LinkedDocuments items={linked} testId={`${testId}-linked`} />
+            <LinkedDocuments
+              items={[...linkedDeliveries, ...linkedInvoices]}
+              testId={`${testId}-linked`}
+            />
             <MailLogList
               documentType={isQuote ? 'sales_quote' : 'sales_order'}
               documentId={doc.id}
@@ -404,7 +476,12 @@ export function QuoteOrderDetail({ kind }: QuoteOrderDetailProps) {
           testId={`${testId}-header`}
           typeLabel={typeLabel}
           number={number}
-          status={<StatusBadge status={status} raw />}
+          status={
+            <span className="flex items-center gap-2">
+              <StatusBadge status={status} raw />
+              {'progress' in doc && <OrderProgress side="sales" value={doc.progress} />}
+            </span>
+          }
           party={{
             label: t('documents.customer'),
             name: doc.customerName ?? customer?.name ?? doc.customerId,

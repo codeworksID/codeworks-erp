@@ -555,5 +555,13 @@
   "projects.form.pph42@world": "क्लाइंट द्वारा काटा गया कर %",
   "projects.form.pph42Hint@world": "अगर क्लाइंट पूरी रकम देता है तो 0 लिखें।",
   "projects.wh.pph42@world": "काटा गया कर",
-  "projects.wh.hint42@world": "जब क्लाइंट कर काटकर बाकी रकम दे, तो यहाँ दर्ज करें: इनवॉइस निपट जाता है। क्लाइंट का कर प्रमाणपत्र रखें।"
+  "projects.wh.hint42@world": "जब क्लाइंट कर काटकर बाकी रकम दे, तो यहाँ दर्ज करें: इनवॉइस निपट जाता है। क्लाइंट का कर प्रमाणपत्र रखें।",
+  "sales.creditNote.taxFromInvoice": "(इनवॉइस के अनुसार)",
+  "sales.progress.partly_delivered": "आंशिक रूप से डिलीवर",
+  "sales.progress.delivered": "डिलीवर, इनवॉइस बाकी",
+  "sales.progress.partly_invoiced": "आंशिक रूप से इनवॉइस किया गया",
+  "sales.progress.services_left": "सेवाओं का इनवॉइस बाकी",
+  "sales.detail.invoiceDelivery": "{number} का इनवॉइस बनाएँ",
+  "sales.detail.deliveryInvoiced": "इनवॉइस ड्राफ़्ट के रूप में सहेजा गया",
+  "sales.detail.openDeliveries": "डिलीवरी नोट खोलें"
 }

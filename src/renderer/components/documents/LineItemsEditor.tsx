@@ -7,7 +7,8 @@
  *   - Item pick pre-fills description + the side's default price
  *     (sales → item.sellPrice, purchase → item.defaultCost).
  *   - `priceLabel` defaults to "Harga Satuan" (sales) / "Harga Beli" (purchase).
- *   - Unit price uses MoneyInput; totals are decimal.js previews.
+ *   - Unit price uses MoneyInput; line totals come from `useDocumentAmounts`,
+ *     so they add up to the document total (pass `pricesIncludeTax`).
  *   - `showDescription` adds a free-text description under the item (quotes,
  *     orders, POs); `requireItem` is a hint for the placeholder only —
  *     validation is done by the form with `validateLines`.
@@ -34,7 +35,6 @@ import {
   createEmptyLine,
   type LineDraft,
   type LineErrors,
-  lineAmounts,
   removeLine,
   updateLine,
 } from './lineItems'
@@ -45,6 +45,7 @@ import {
   taxCodesForSide,
   useTaxCodes,
 } from './TaxCodePicker'
+import { useDocumentAmounts } from './useDocumentAmounts'
 
 export interface LineItemsEditorProps {
   lines: readonly LineDraft[]
@@ -56,6 +57,8 @@ export interface LineItemsEditorProps {
   side: DocumentSide
   /** Document currency (MoneyInput adornment + totals). */
   currency: string
+  /** The unit prices already contain the tax. */
+  pricesIncludeTax?: boolean | undefined
   /** Override the price column header. */
   priceLabel?: string | undefined
   /** Tax rate for newly added lines (default 11). */
@@ -85,6 +88,7 @@ export function LineItemsEditor({
   onItemCreated,
   side,
   currency,
+  pricesIncludeTax,
   priceLabel,
   defaultTaxRate = standardTaxRate(),
   showDescription,
@@ -99,6 +103,7 @@ export function LineItemsEditor({
   const t = useT()
   const f = useFormatters()
   const { taxCodes, defaults } = useTaxCodes()
+  const amounts = useDocumentAmounts(lines, { side, currency, pricesIncludeTax })
   const sideCodes = taxCodesForSide(taxCodes, side)
   const defaultTaxCodeId = defaultTaxCodeIdForSide(taxCodes, defaults, side)
   const priceHeader =
@@ -136,7 +141,6 @@ export function LineItemsEditor({
                 line.taxCodeId === undefined ? defaultTaxCodeId : line.taxCodeId
               const selectedCode = findTaxCode(sideCodes, effectiveCodeId)
               const effectiveTaxRate = selectedCode?.rate ?? line.taxRate
-              const amounts = lineAmounts({ ...line, taxRate: effectiveTaxRate })
               const maxQty = line.itemId ? maxQtyByItem?.[line.itemId] : undefined
               return (
                 <div
@@ -212,6 +216,8 @@ export function LineItemsEditor({
                   <div className="flex flex-col gap-1">
                     <MoneyInput
                       value={line.unitPrice}
+                      currency={currency}
+                      hideCurrency
                       onChange={(v) => patch(line.key, { unitPrice: v })}
                       aria-label={`${priceHeader} ${idx + 1}`}
                       aria-invalid={e?.unitPrice ? true : undefined}
@@ -262,7 +268,7 @@ export function LineItemsEditor({
                     className="py-2 text-right text-sm font-medium tabular-nums"
                     data-testid={`${p}-line-total-${idx}`}
                   >
-                    {f.money(amounts.total, currency)}
+                    {f.money(amounts.byKey[line.key]?.total ?? '0', currency)}
                   </div>
                   <div className="flex justify-end pt-0.5">
                     <Button

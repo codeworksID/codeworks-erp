@@ -26,9 +26,7 @@ export default defineConfig({
   resolve: {
     alias: {
       '@shared': path.resolve(repoRoot, 'src/shared'),
-      '@main': path.resolve(repoRoot, 'src/main'),
       '@renderer': path.resolve(repoRoot, 'src/renderer'),
-      '@preload': path.resolve(repoRoot, 'src/preload'),
       '@': path.resolve(repoRoot, 'src/renderer'),
     },
   },

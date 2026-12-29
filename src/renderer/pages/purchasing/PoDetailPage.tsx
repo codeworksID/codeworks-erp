@@ -6,6 +6,8 @@
  *   draft      Ubah · Hapus · Batalkan PO · Kirim
  *   sent       Ubah · Batalkan PO · Konfirmasi
  *   confirmed  Ubah · Batalkan PO · Buat Tagihan (prefilled from the PO's server lines)
+ *   received goods are billed from their receipt instead: one click makes the
+ *   bill of the oldest receipt without one
  *   always     Duplikat · Cetak / PDF
  * Edit / duplicate / create-bill render the full-page forms in place; after
  * saving the user lands on the saved document.
@@ -18,6 +20,7 @@ import {
   type LinkedDocumentItem,
   LinkedDocuments,
   linesFromServer,
+  OrderProgress,
 } from '@renderer/components/documents'
 import { MailLogList } from '@renderer/components/mail/MailLogList'
 import { StatusBadge } from '@renderer/components/StatusBadge'
@@ -28,6 +31,7 @@ import { useT } from '@renderer/i18n/LocaleProvider'
 import { supplierParty, toDocumentLines } from '@renderer/lib/documentModels'
 import type { DocumentModel } from '@renderer/lib/documentTemplateEngine'
 import { useFormatters } from '@renderer/lib/format'
+import { StatusPill } from '@renderer/pages/commerce/kit'
 import { useBreadcrumbLabel, useOptionalRoute, useRouteParams } from '@renderer/router'
 import type {
   DocumentLine,
@@ -37,7 +41,18 @@ import type {
   Supplier,
   VendorBill,
 } from '@shared/ipc'
-import { CheckCircle2, Copy, Pencil, Printer, Receipt, Send, Trash2, XCircle } from 'lucide-react'
+import type { ReceiptInfo } from '@shared/ipc-modules/fulfilment'
+import {
+  CheckCircle2,
+  Copy,
+  PackageCheck,
+  Pencil,
+  Printer,
+  Receipt,
+  Send,
+  Trash2,
+  XCircle,
+} from 'lucide-react'
 import { useCallback, useEffect, useState } from 'react'
 import { BillForm } from './components/BillForm'
 import { DetailFrame } from './components/DetailFrame'
@@ -59,6 +74,7 @@ export function PoDetailPage({ poId }: { poId?: string } = {}) {
   const [po, setPo] = useState<PurchaseOrder | null>(null)
   const [lines, setLines] = useState<DocumentLine[]>([])
   const [bills, setBills] = useState<VendorBill[]>([])
+  const [receipts, setReceipts] = useState<ReceiptInfo[]>([])
   const [items, setItems] = useState<InventoryItem[]>([])
   const [supplier, setSupplier] = useState<Supplier | undefined>(undefined)
   const [loading, setLoading] = useState(true)
@@ -84,14 +100,16 @@ export function PoDetailPage({ poId }: { poId?: string } = {}) {
       }
       setPo(res.purchaseOrder)
       setLines(res.lines)
-      const [billRes, supRes, itemRes] = await Promise.all([
+      const [billRes, supRes, itemRes, receiptRes] = await Promise.all([
         window.api.listVendorBills({ supplierId: res.purchaseOrder.supplierId }),
         window.api.listSuppliers({}),
         window.api.listInventoryItems({}),
+        window.api.call('receipts:list', { purchaseOrderId: id }),
       ])
       setBills(billRes.vendorBills.filter((b) => b.purchaseOrderId === id))
       setSupplier(supRes.suppliers.find((s) => s.id === res.purchaseOrder.supplierId))
       setItems(itemRes.items)
+      setReceipts(receiptRes.ok ? receiptRes.receipts.filter((r) => r.status !== 'void') : [])
     } catch (err) {
       setError(errorText(err))
     } finally {
@@ -115,7 +133,7 @@ export function PoDetailPage({ poId }: { poId?: string } = {}) {
       const res = await action()
       if (!res.ok) {
         toast?.({
-          title: t('error.generic'),
+          title: t('purchasing.actionFailed'),
           description: purchasingErrorMessage(t, res),
           variant: 'destructive',
         })
@@ -124,7 +142,11 @@ export function PoDetailPage({ poId }: { poId?: string } = {}) {
       toast?.({ title: success })
       return true
     } catch (err) {
-      toast?.({ title: t('error.generic'), description: errorText(err), variant: 'destructive' })
+      toast?.({
+        title: t('purchasing.actionFailed'),
+        description: errorText(err),
+        variant: 'destructive',
+      })
       return false
     } finally {
       setBusy(false)
@@ -144,6 +166,19 @@ export function PoDetailPage({ poId }: { poId?: string } = {}) {
       t('purchasing.poDeleted')
     )
     if (ok) route?.navigate('purchasing')
+  }
+
+  /** The bill of a goods receipt: its quantities at the prices of this PO. */
+  const billReceipt = async (receipt: ReceiptInfo) => {
+    let billId: string | null = null
+    const ok = await run(async () => {
+      const res = await window.api.call('receipts:bill', { id: receipt.id })
+      if (res.ok) billId = res.billId
+      return res
+    }, t('purchasing.detail.receiptBilled'))
+    if (!ok) return
+    if (route && billId) route.navigate('billDetail', { id: billId })
+    else await load()
   }
 
   const print = () => {
@@ -181,6 +216,7 @@ export function PoDetailPage({ poId }: { poId?: string } = {}) {
         initial={{
           supplierId: po.supplierId,
           currencyCode: po.currencyCode,
+          pricesIncludeTax: po.pricesIncludeTax === true,
           lines: linesFromServer(lines, items),
         }}
         onCancel={() => setMode('view')}
@@ -198,6 +234,7 @@ export function PoDetailPage({ poId }: { poId?: string } = {}) {
         initial={{
           supplierId: po.supplierId,
           currencyCode: po.currencyCode,
+          pricesIncludeTax: po.pricesIncludeTax === true,
           purchaseOrderId: po.id,
         }}
         onCancel={() => setMode('view')}
@@ -213,6 +250,10 @@ export function PoDetailPage({ poId }: { poId?: string } = {}) {
   const status = po?.status
   const canEdit = status === 'draft' || status === 'sent' || status === 'confirmed'
   const canCancel = canEdit
+  // The list comes newest first; the oldest open receipt is billed first.
+  const unbilled = receipts.filter((r) => r.status === 'received').at(-1)
+  // Goods are all billed; the bill form then offers the services that are not.
+  const servicesLeft = po?.progress === 'services_left'
   const canDelete = (status === 'draft' || status === 'cancelled') && bills.length === 0
 
   const actions = po && (
@@ -307,7 +348,32 @@ export function PoDetailPage({ poId }: { poId?: string } = {}) {
           {t('purchasing.confirm')}
         </Button>
       )}
-      {status === 'confirmed' && (
+      {(status === 'sent' || status === 'confirmed') && unbilled && (
+        <Button
+          type="button"
+          size="sm"
+          disabled={busy}
+          onClick={() => void billReceipt(unbilled)}
+          className="gap-1.5"
+          data-testid="purchasing-po-bill-receipt"
+        >
+          <Receipt className="h-4 w-4" />
+          {t('purchasing.detail.billReceipt', { number: unbilled.documentNumber ?? '' })}
+        </Button>
+      )}
+      {status === 'confirmed' && !unbilled && !servicesLeft && receipts.length > 0 && route && (
+        <Button
+          type="button"
+          size="sm"
+          onClick={() => route.navigate('purchasing', { tab: 'receipts' })}
+          className="gap-1.5"
+          data-testid="purchasing-po-open-receipts"
+        >
+          <PackageCheck className="h-4 w-4" />
+          {t('purchasing.detail.openReceipts')}
+        </Button>
+      )}
+      {((status === 'confirmed' && receipts.length === 0) || servicesLeft) && (
         <Button
           type="button"
           size="sm"
@@ -323,7 +389,16 @@ export function PoDetailPage({ poId }: { poId?: string } = {}) {
     </>
   )
 
-  const linked: LinkedDocumentItem[] = bills.map((b) => ({
+  const linkedReceipts: LinkedDocumentItem[] = receipts.map((r) => ({
+    key: r.id,
+    kind: 'purchaseOrder',
+    kindLabel: t('accounting.ref.goods_receipt'),
+    number: r.documentNumber ?? t('purchasing.form.draftNumber'),
+    badge: <StatusPill status={r.status} />,
+    date: r.issuedAtUtc,
+    onOpen: route ? () => route.navigate('purchasing', { tab: 'receipts' }) : undefined,
+  }))
+  const linkedBills: LinkedDocumentItem[] = bills.map((b) => ({
     key: b.id,
     kind: 'bill',
     number: b.documentNumber ?? t('purchasing.form.draftNumber'),
@@ -349,7 +424,12 @@ export function PoDetailPage({ poId }: { poId?: string } = {}) {
             <DocumentHeaderCard
               typeLabel={t('route.poDetail')}
               number={number}
-              status={<StatusBadge status={po.status} raw />}
+              status={
+                <span className="flex items-center gap-2">
+                  <StatusBadge status={po.status} raw />
+                  <OrderProgress side="purchase" value={po.progress} />
+                </span>
+              }
               party={{
                 label: t('purchasing.supplier'),
                 name: po.supplierName ?? supplier?.name ?? po.supplierId,
@@ -362,6 +442,7 @@ export function PoDetailPage({ poId }: { poId?: string } = {}) {
                 { label: t('purchasing.col.date'), value: f.date(poDate(po)) || '–' },
                 { label: t('sales.currency'), value: po.currencyCode },
                 { label: t('purchasing.detail.lineCount'), value: String(lines.length) },
+                { label: t('purchasing.detail.receiptCount'), value: String(receipts.length) },
                 {
                   label: t('purchasing.detail.billCount'),
                   value: String(bills.length),
@@ -408,7 +489,10 @@ export function PoDetailPage({ poId }: { poId?: string } = {}) {
             />
           </div>
           <div className="flex flex-col gap-4">
-            <LinkedDocuments items={linked} testId="po-detail-linked" />
+            <LinkedDocuments
+              items={[...linkedReceipts, ...linkedBills]}
+              testId="po-detail-linked"
+            />
             <MailLogList documentType="purchase_order" documentId={po.id} />
             <AttachmentsPanel
               entity="purchase_order"

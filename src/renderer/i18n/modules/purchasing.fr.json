@@ -117,5 +117,19 @@
   "purchasing.form.totalsNote": "Les totaux sont indicatifs ; le système les recalcule lors de l’enregistrement.",
   "purchasing.form.billDraftNote": "La facture est enregistrée comme brouillon. Comptabilisez-la depuis la page de détail.",
   "purchasing.dn.printTitle": "Note de débit (retour fournisseur)",
-  "purchasing.dn.draftWatermark": "BROUILLON"
+  "purchasing.dn.draftWatermark": "BROUILLON",
+  "purchasing.actionFailed": "L’action n’a pas abouti",
+  "purchasing.form.saveFailed": "Enregistrement impossible",
+  "purchasing.detail.billReceipt": "Créer la facture de {number}",
+  "purchasing.detail.receiptBilled": "Facture enregistrée comme brouillon",
+  "purchasing.detail.openReceipts": "Ouvrir les réceptions de marchandises",
+  "purchasing.detail.receiptCount": "Réceptions de marchandises",
+  "purchasing.progress.partly_received": "Reçu en partie",
+  "purchasing.progress.received": "Reçu, non facturé",
+  "purchasing.progress.partly_billed": "Facturé en partie",
+  "purchasing.dn.taxFromBill": "(comme sur la facture fournisseur)",
+  "purchasing.progress.services_left": "Services non facturés",
+  "purchasing.err.lineReceived": "{item} figure déjà sur une réception de marchandises : sa ligne doit rester sur le bon de commande avec le même article",
+  "purchasing.err.qtyBelowReceived": "{item} : la quantité ne peut pas descendre sous {qty}, déjà présente sur des réceptions de marchandises",
+  "purchasing.err.partyReceived": "Des marchandises de ce bon de commande sont déjà reçues : le fournisseur et la devise ne peuvent plus changer"
 }

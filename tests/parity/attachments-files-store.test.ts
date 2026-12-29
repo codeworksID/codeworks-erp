@@ -2,7 +2,7 @@
  * Parity — document attachments (attachments:*) and saving a renderer-built
  * file (files:saveAs).
  *
- * Runs against the TypeScript backend (oracle) and the Rust port, with the
+ * Runs against the Rust core, with the
  * shell services from host-kit.ts: the Open dialog answers with a file
  * from this file's own source folder, the Save dialog with a path in its
  * own output folder, and every opened file is recorded.
@@ -26,12 +26,10 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeAll, describe, expect, it } from 'vitest'
 import { ADMIN_WINDOW, STAFF_WINDOW } from './fixtures'
 import { BACKENDS, type Envelope, login, ROOT, type SeedUser, STAFF, T0 } from './harness'
 import { hostCalls, setHost, startWithHost } from './host-kit'
-
-vi.mock('electron', async () => (await import('./host-kit')).hostElectronMock('attachments'))
 
 const LABEL = 'attachments'
 const GUEST_WINDOW = 3
@@ -273,7 +271,7 @@ describe.each(BACKENDS)('attachments and files ($name backend)', (backend) => {
       expect(await hostCalls(backend)).toEqual({
         openedPaths: [],
         saveDialogs: [],
-        ...(backend.name === 'rust' ? { httpGets: [] } : {}),
+        httpGets: [],
       })
     })
 
@@ -457,7 +455,7 @@ describe.each(BACKENDS)('attachments and files ($name backend)', (backend) => {
       expect(await hostCalls(backend)).toEqual({
         openedPaths: [full],
         saveDialogs: [],
-        ...(backend.name === 'rust' ? { httpGets: [] } : {}),
+        httpGets: [],
       })
       expect(await count('audit_log')).toBe(4)
     })
@@ -634,7 +632,7 @@ describe.each(BACKENDS)('attachments and files ($name backend)', (backend) => {
           { defaultPath: 'laporan (1).csv', filters: [{ name: 'CSV', extensions: ['csv'] }] },
           { defaultPath: 'Neraca 2026.v2.xlsx', filters: [{ name: 'XLSX', extensions: ['xlsx'] }] },
         ],
-        ...(backend.name === 'rust' ? { httpGets: [] } : {}),
+        httpGets: [],
       })
     })
 
@@ -750,7 +748,7 @@ describe.each(BACKENDS)('attachments and files ($name backend)', (backend) => {
       expect(await hostCalls(backend)).toEqual({
         openedPaths: [],
         saveDialogs: [],
-        ...(backend.name === 'rust' ? { httpGets: [] } : {}),
+        httpGets: [],
       })
     })
 

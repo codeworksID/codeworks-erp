@@ -5,11 +5,11 @@
  *   - seeded account / warehouse names follow the UI language unless renamed,
  *   - printed-document default wording follows the UI language unless customised.
  */
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { SEED_CHART_ACCOUNTS } from '../src/main/accounting/service'
-import type { ErpApi } from '../src/preload'
 import { LanguageSwitch } from '../src/renderer/components/LanguageSwitch'
 import { LOCALE_STORAGE_KEY, LocaleProvider, useLocale } from '../src/renderer/i18n/LocaleProvider'
 import {
@@ -22,6 +22,7 @@ import {
   localizeWarehouseLabel,
   localizeWarehouseName,
 } from '../src/shared/defaultNames'
+import type { ErpApi } from '../src/shared/erp-api'
 
 function Probe() {
   const { locale } = useLocale()
@@ -84,8 +85,12 @@ describe('LanguageSwitch', () => {
 
 describe('default record names', () => {
   it('covers every seeded account, with the seeded Indonesian name', () => {
-    for (const a of SEED_CHART_ACCOUNTS) {
-      expect(DEFAULT_ACCOUNT_NAMES[a.code]?.id).toBe(a.name)
+    const rust = readFileSync(resolve('crates/erp-core/src/accounting.rs'), 'utf8')
+    const seed = /const SEED_CHART_ACCOUNTS: [^=]*= \[([\s\S]*?)\n\];/.exec(rust)?.[1] ?? ''
+    const accounts = [...seed.matchAll(/\(\s*"(\d+)",\s*"([^"]+)",\s*"\w+",?\s*\)/g)]
+    expect(accounts.length).toBeGreaterThan(40)
+    for (const [, code, name] of accounts) {
+      expect(DEFAULT_ACCOUNT_NAMES[code as string]?.id).toBe(name)
     }
   })
 

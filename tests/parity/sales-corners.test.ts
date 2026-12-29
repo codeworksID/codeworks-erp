@@ -4,12 +4,12 @@
  * documents and payments, the period lock across every dated write, and
  * decimal edge cases.
  *
- * Runs against the TypeScript backend (oracle) and the Rust port.
+ * Runs against the Rust core.
  * Customers, items and stock are SQL fixtures (sales-kit.ts); the clock is
  * frozen at T0 (2027-01-15T08:00:00Z). Period-lock boundaries are
  * computed in local time (localMidnight), as the lock itself does.
  */
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { ADMIN_WINDOW, DAY, STAFF_WINDOW, signInBoth } from './fixtures'
 import { BACKENDS, T0 } from './harness'
 import { startWithHost } from './host-kit'
@@ -40,8 +40,6 @@ import {
   stockRows,
   WH,
 } from './sales-kit'
-
-vi.mock('electron', async () => (await import('./host-kit')).hostElectronMock('sales-corners'))
 
 interface CreditNoteShape {
   id: string
@@ -1135,16 +1133,16 @@ describe.each(BACKENDS)('sales corners ($name backend)', (backend) => {
   // ── AR aging ─────────────────────────────────────────────────────────────
 
   describe('sales:getARAgings', () => {
-    it('buckets open GL balances by whole days past due (ceil), as of now or a given time', async () => {
+    it('buckets open GL balances by calendar days past due, as of now or a given time', async () => {
       const at = (price: string, due: number) =>
         postedInvoice({ ...svc(price), issuedAtUtc: T0 - 200 * DAY, dueAtUtc: due })
       await at('1', T0) // due now → current
       await at('2', T0 + DAY) // current
-      await at('4', T0 - 1) // 1 second late → 1 day
+      await at('4', T0 - DAY) // 1 day
       await at('8', T0 - 30 * DAY) // 30 days
-      await at('16', T0 - 30 * DAY - 1) // 31 days
+      await at('16', T0 - 31 * DAY) // 31 days
       await at('32', T0 - 90 * DAY) // 90 days
-      await at('64', T0 - 90 * DAY - 1) // 91 days
+      await at('64', T0 - 91 * DAY) // 91 days
       const part = await at('1000', T0 - 45 * DAY)
       await payOk(part, '300')
       const credited = await postedInvoice({ issuedAtUtc: T0 - 200 * DAY, dueAtUtc: T0 - 45 * DAY })

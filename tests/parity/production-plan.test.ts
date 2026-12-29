@@ -1,7 +1,7 @@
 /**
  * Parity — production plan (plan manufacturing).
  *
- * Covered, on both backends:
+ * Covered:
  *   - production:plan: made items processed by low-level code; demand from
  *     confirmed, non-deleted sales orders minus non-void deliveries (default
  *     warehouse only); supply = on hand + draft work orders (made) or open
@@ -12,7 +12,7 @@
  *   - reorder:suggestions leaves out items with an active BOM;
  *   - payload validation.
  */
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { signInBoth } from './fixtures'
 import { BACKENDS, type Envelope, T0 } from './harness'
 import {
@@ -30,8 +30,6 @@ import {
   subBom,
 } from './mfg-kit'
 import { CUST, DAY, err, P2, PLAIN, SUP, WH, WH2 } from './stock-kit'
-
-vi.mock('electron', async () => (await import('./electron-mock')).electronMock)
 
 describe.each(BACKENDS)('production plan ($name backend)', (backend) => {
   let fgBomId = ''

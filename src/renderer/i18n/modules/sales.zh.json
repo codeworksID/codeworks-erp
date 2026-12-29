@@ -555,5 +555,13 @@
   "projects.form.pph42@world": "客户预扣税 %",
   "projects.form.pph42Hint@world": "如客户全额付款，请填 0。",
   "projects.wh.pph42@world": "预扣税",
-  "projects.wh.hint42@world": "客户预扣税款后支付余额时，请在此登记：发票即结清。请保留客户的预扣税凭证。"
+  "projects.wh.hint42@world": "客户预扣税款后支付余额时，请在此登记：发票即结清。请保留客户的预扣税凭证。",
+  "sales.creditNote.taxFromInvoice": "（与发票一致）",
+  "sales.progress.partly_delivered": "部分送货",
+  "sales.progress.delivered": "已送货，未开票",
+  "sales.progress.partly_invoiced": "部分已开票",
+  "sales.progress.services_left": "服务未开票",
+  "sales.detail.invoiceDelivery": "为 {number} 开具发票",
+  "sales.detail.deliveryInvoiced": "发票已存为草稿",
+  "sales.detail.openDeliveries": "打开送货单"
 }

@@ -41,6 +41,8 @@
   "help.checklist.invoice.desc": "Stellen Sie einem Kunden eine Rechnung; Bestand und Buchhaltung werden automatisch aktualisiert.",
   "help.checklist.backup.title": "Erste Sicherung erstellen",
   "help.checklist.backup.desc": "Ihre Daten liegen auf diesem Computer, also bewahren Sie eine Kopie an einem sicheren Ort auf.",
+  "help.checklist.backupDone.title": "Erste Sicherung vorhanden",
+  "help.checklist.backupDone.desc": "Die App erstellt jede Nacht von selbst eine. Bewahren Sie zusätzlich eine Kopie woanders auf.",
   "help.shell.welcome.title": "Willkommen an Bord",
   "help.shell.welcome.body": "Hier ein kurzer Rundgang. Nutzen Sie die Pfeiltasten oder die Schaltflächen unten, und drücken Sie jederzeit Esc zum Beenden.",
   "help.shell.nav.title": "Das Hauptmenü",

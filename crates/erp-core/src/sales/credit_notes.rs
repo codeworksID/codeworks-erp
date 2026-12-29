@@ -506,7 +506,7 @@ pub(crate) fn create_credit_note(
     let id = nanoid::nanoid!();
     let invoice_id = opt_str(payload, "invoiceId").map(str::to_string);
     let transaction = conn.unchecked_transaction()?;
-    let (customer_id, currency_code, rate, mut lines) = match &invoice_id {
+    let (customer_id, currency_code, rate, mut lines, invoice_flag) = match &invoice_id {
         Some(invoice_id) => {
             let Some(invoice) = super::invoicing::read_invoice_row(&transaction, invoice_id)?
             else {
@@ -534,6 +534,7 @@ pub(crate) fn create_credit_note(
                 invoice.currency_code.clone(),
                 invoice.fx_rate_locked.clone(),
                 lines,
+                Some(invoice.prices_include_tax == 1),
             )
         }
         None => {
@@ -551,7 +552,7 @@ pub(crate) fn create_credit_note(
                 now,
             )?;
             let lines = resolve_standalone_lines(&transaction, &inputs)?;
-            (customer_id.to_string(), currency_code, rate, lines)
+            (customer_id.to_string(), currency_code, rate, lines, None)
         }
     };
     let resolved_doc = super::resolve_doc_tax_lines(&transaction, as_doc_lines(&lines), "sales")?;
@@ -559,10 +560,13 @@ pub(crate) fn create_credit_note(
         line.tax_rate = resolved_doc[index].tax_rate.clone();
         line.tax_code_id = resolved_doc[index].tax_code_id.clone();
     }
-    let prices_include_tax = payload
-        .get("pricesIncludeTax")
-        .and_then(Value::as_bool)
-        .unwrap_or(false);
+    // A return takes its prices from the invoice, so it reads them the same way.
+    let prices_include_tax = invoice_flag.unwrap_or_else(|| {
+        payload
+            .get("pricesIncludeTax")
+            .and_then(Value::as_bool)
+            .unwrap_or(false)
+    });
     let mut options = commerce::tax_options(
         &region::base_currency(&transaction),
         region::tax_rounding(&transaction),

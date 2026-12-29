@@ -8,19 +8,27 @@ use serde_json::{json, Map, Value};
 
 use crate::accounting;
 use crate::audit::{self, Entry};
+use crate::backup::job::clear_unfinished;
 use crate::clock;
 use crate::company_db;
 use crate::dispatch::Core;
+use crate::electron_import;
 use crate::error::CoreError;
 use crate::recurring;
 use crate::region;
 use crate::restore::{self, RESTORE_AUDIT_PENDING_FILENAME};
-use crate::snapshot::backup_before_migrations;
+use crate::snapshot::{backup_before_migrations, list_snapshots, SnapshotMeta};
 
 /// What the start-up step did.
 #[derive(Debug, Default)]
 pub struct BootReport {
+    /// How a restore asked for earlier ended, also one that an interrupted
+    /// start left half done and this one finished or undid.
     pub restore: Option<Result<(), String>>,
+    /// After restoring a backup of another PC that carried no password secret:
+    /// the username to sign in with, using the present password. Everybody
+    /// else needs a new password from Settings > Users.
+    pub sign_in_as: Option<String>,
     pub pre_migrate_copy: Option<PathBuf>,
 }
 
@@ -59,10 +67,40 @@ pub fn finish(core: &mut Core) -> Result<Vec<String>, CoreError> {
     Ok(problems)
 }
 
-/// Apply a pending restore and take the safety copy before migrations.
+/// Whether the folder shows earlier use. Without an `erp.db` in it, creating
+/// an empty one would hide that the books are gone.
+pub fn has_traces(data_dir: &Path) -> bool {
+    electron_import::was_used(data_dir) || data_dir.join(restore::STAGE_FILENAME).exists()
+}
+
+fn has_no_books(db_path: &Path) -> bool {
+    fs::metadata(db_path).map_or(true, |file| file.len() == 0)
+}
+
+/// The backups to offer, newest first, when `prepare` found that the books of
+/// a used folder are gone. Empty in every other case.
+pub fn rescue_backups(data_dir: &Path, db_path: &Path) -> Vec<SnapshotMeta> {
+    if !has_no_books(db_path)
+        || !has_traces(data_dir)
+        || data_dir.join(restore::STAGE_FILENAME).exists()
+    {
+        return Vec::new();
+    }
+    list_snapshots(&data_dir.join("backups"), None)
+}
+
+/// Bring back one of [`rescue_backups`]; the next `prepare` applies it.
+pub fn request_rescue(data_dir: &Path, backup: &SnapshotMeta) -> Result<(), CoreError> {
+    restore::request_without_books(data_dir, backup)
+}
+
+/// Settle an interrupted restore, apply a pending one and take the safety
+/// copy before migrations.
 ///
-/// Runs with NO connection open on `db_path`: the restore swaps the database
-/// file, so holding a handle here would corrupt it.
+/// Runs before anything else reads the data folder, the password secret
+/// included: a restore replaces that too. No connection may be open on
+/// `db_path`, because the restore swaps the file. An error means the app must
+/// not open the data now; nothing was lost.
 pub fn prepare(
     data_dir: &Path,
     db_path: &Path,
@@ -70,16 +108,18 @@ pub fn prepare(
 ) -> Result<BootReport, CoreError> {
     let mut report = BootReport::default();
 
-    if let Some(marker) = restore::read_marker(data_dir) {
-        let backups_dir = data_dir.join("backups");
-        if restore::inside_backups(&backups_dir, &marker.snapshot_path) {
-            report.restore = Some(restore::perform_restore(
-                data_dir,
-                db_path,
-                migrations_dir,
-                &marker,
-            ));
-        }
+    let recovered = restore::recover(data_dir, db_path)?;
+    clear_unfinished(data_dir);
+    let requested = restore::run_pending(data_dir, db_path, migrations_dir)?;
+    if let Some(outcome) = requested.or(recovered) {
+        report.restore = Some(outcome.map(|username| report.sign_in_as = username));
+    }
+
+    if has_no_books(db_path) && has_traces(data_dir) {
+        return Err(CoreError::Invalid(format!(
+            "The data file erp.db is missing or empty in {0}, but this folder was used before. No new data file was made, and nothing was changed. Do not delete anything there: the \"backups\" folder and files with \"bak\" in their name can hold your data. Please contact support to bring it back.",
+            data_dir.display()
+        )));
     }
 
     if db_path.is_file() {

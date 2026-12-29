@@ -80,6 +80,8 @@
   "hr.err.ATTENDANCE_NOT_FOUND": "Dieser Eintrag wurde bereits gelöscht.",
   "nav.leave": "Urlaub",
   "nav.expenses": "Spesen",
+  "payroll.postAsk.title": "Lohnabrechnung {period} zahlen und buchen?",
+  "payroll.postAsk.body": "{amount} wird von {account} gezahlt. Die Buchung trägt das Datum {date}, den letzten Tag des Monats.",
   "hr.tab.approvals": "Genehmigungen",
   "hr.field.year": "Jahr",
   "hr.field.status": "Status",

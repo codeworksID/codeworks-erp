@@ -76,7 +76,7 @@ export function ClaimsTable({
                 {f.money(c.total, currency)}
               </TableCell>
               <TableCell className="text-right tabular-nums">
-                {c.approvedAtUtc === null ? '' : f.money(c.payable, currency)}
+                {c.status === 'approved' ? f.money(c.payable, currency) : ''}
               </TableCell>
               {actions && (
                 <TableCell>

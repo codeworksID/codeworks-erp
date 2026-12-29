@@ -2,7 +2,7 @@
  * Parity — fixed assets (assets:*): register, rename, monthly straight-line
  * depreciation and disposal, with their ledger postings.
  *
- * Runs against the TypeScript backend (oracle) and the Rust port.
+ * Runs against the Rust core.
  *
  * Covered:
  *   - assets:create: exact envelope and key order, FA-#### numbering (max
@@ -24,17 +24,9 @@
  * UTC+14, except the Jakarta month-boundary cases, which do not depend on
  * the machine zone at all.
  */
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { ADMIN_WINDOW, invokeOutcome, STAFF_WINDOW, signInBoth } from './fixtures'
 import { BACKENDS, type Envelope, T0 } from './harness'
-
-vi.mock('electron', async () => {
-  const { electronMock } = await import('./electron-mock')
-  const { tmpdir: tmp } = await import('node:os')
-  const { join: j } = await import('node:path')
-  const dir = j(tmp(), 'erp-parity-ts-assets')
-  return { ...electronMock, app: { ...electronMock.app, getPath: () => dir } }
-})
 
 const NANOID = expect.stringMatching(/^[A-Za-z0-9_-]{21}$/)
 const GUEST_WINDOW = 3

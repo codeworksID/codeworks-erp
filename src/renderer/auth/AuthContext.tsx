@@ -83,6 +83,9 @@ export interface AuthContextValue {
   createInitialAdmin: (username: string, password: string) => Promise<CreateInitialAdminResult>
   /** True after first-run admin creation until the Region step is applied. */
   setupRegionPending: boolean
+  /** The new owner's recovery code, held only until setup has shown it. */
+  setupRecoveryCode: string | null
+  clearSetupRecoveryCode: () => void
   /** Finish the first-run Region step and enter the app shell. */
   finishRegionSetup: () => void
   logout: () => Promise<void>
@@ -195,6 +198,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [isLocked, setIsLocked] = useState(false)
   const [mode, setMode] = useState<AuthMode | null>(null)
   const [setupRegionPending, setSetupRegionPending] = useState(readSetupPending)
+  const [setupRecoveryCode, setSetupRecoveryCode] = useState<string | null>(null)
   const tokenRef = useRef<string | null>(null)
   const lastActivityRef = useRef<number>(Date.now())
   /** Token that was active when the lock engaged (revoked on unlock). */
@@ -352,6 +356,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           ...(result.detail !== undefined ? { detail: result.detail } : {}),
         }
       }
+      // Made here, while the password is at hand. Without it setup goes on:
+      // the Users page offers a code as well.
+      try {
+        const recovery = await window.api.createRecoveryCode({ password })
+        if (recovery.ok) setSetupRecoveryCode(recovery.code)
+      } catch {
+        // Older main / tests without the channel.
+      }
       adoptSession(result.token, result.user, result.expiresAt)
       setSetupRegionPending(true)
       writeSetupPending(true)
@@ -359,6 +371,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     },
     [adoptSession]
   )
+
+  const clearSetupRecoveryCode = useCallback(() => setSetupRecoveryCode(null), [])
 
   const finishRegionSetup = useCallback(() => {
     setSetupRegionPending(false)
@@ -374,6 +388,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setIsLocked(false)
     setStatus('anonymous')
     setSetupRegionPending(readSetupPending())
+    setSetupRecoveryCode(null)
     clearSessionStorage()
     if (token) {
       try {
@@ -457,6 +472,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       login,
       createInitialAdmin,
       setupRegionPending,
+      setupRecoveryCode,
+      clearSetupRecoveryCode,
       finishRegionSetup,
       logout,
       lock,
@@ -471,6 +488,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       login,
       createInitialAdmin,
       setupRegionPending,
+      setupRecoveryCode,
+      clearSetupRecoveryCode,
       finishRegionSetup,
       logout,
       lock,

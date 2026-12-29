@@ -10,12 +10,12 @@ use std::path::{Path, PathBuf};
 use rusqlite::OptionalExtension;
 use serde_json::{json, Map, Value};
 
+use crate::backup::job::{BackupDone, Purpose};
 use crate::dispatch::Core;
-use crate::offsite::{self, OffsiteError};
+use crate::offsite::{self, OffsiteError, Target};
 use crate::settings;
-use crate::{audit, guard, restore};
-
-use audit::Entry;
+use crate::snapshot;
+use crate::{guard, restore};
 
 /// Settings key holding the chosen folder.
 const OFFSITE_DIR_SETTING: &str = "backup.offsite.dir";
@@ -31,7 +31,9 @@ pub(crate) fn handle(
         "offsite:pickFolder" => pick_folder(core),
         "offsite:configure" => configure(core, payload, ctx_actor),
         "offsite:disable" => disable(core, ctx_actor),
-        "offsite:copyNow" => copy_now(core, ctx_actor),
+        "offsite:copyNow" => {
+            return copy_now(core, ctx_actor).unwrap_or_else(|error| envelope(Err(error)));
+        }
         "offsite:pickBackupFile" => pick_backup_file(core),
         "offsite:restoreFromFile" => restore_from_file(core, payload, ctx_actor),
         _ => return guard::internal_error("unknown offsite channel"),
@@ -75,7 +77,7 @@ fn data_dir(core: &Core) -> Option<PathBuf> {
 
 /// The `backup.offsite.dir` row, `None` when absent, NULL or empty.
 fn folder(core: &Core) -> Option<String> {
-    core.conn
+    core.home_conn()
         .query_row(
             "SELECT value FROM settings WHERE key = ?",
             [OFFSITE_DIR_SETTING],
@@ -188,38 +190,25 @@ fn disable(core: &mut Core, ctx_actor: Option<&str>) -> Result<Map<String, Value
     Ok(Map::new())
 }
 
-fn copy_now(core: &mut Core, ctx_actor: Option<&str>) -> Result<Map<String, Value>, OffsiteError> {
-    let folder =
-        folder(core).ok_or_else(|| refused("NOT_CONFIGURED", "Choose a backup folder first"))?;
-    let data = data_dir(core).ok_or_else(|| failed("backups are not configured"))?;
-    let now = core.now();
-    let meta = core.create_snapshot("manual").map_err(failed)?;
-    let file = offsite::copy_snapshot_offsite(
-        core.host.as_ref(),
-        &data,
-        Path::new(&folder),
-        Path::new(&meta.path),
-        now,
-    )?;
-    let file = file.to_string_lossy().into_owned();
-    audit::write(
-        &core.conn,
-        now,
-        ctx_actor,
-        Entry {
-            actor: None,
-            entity: "backup",
-            entity_id: &file,
-            action: "backup",
-            before: None,
-            after: Some(json!({ "path": meta.path, "offsite": file })),
-        },
-    )
-    .map_err(failed)?;
+/// Takes hold of the books; [`copied`] answers once the copy is made.
+fn copy_now(core: &mut Core, ctx_actor: Option<&str>) -> Result<Value, OffsiteError> {
+    folder(core).ok_or_else(|| refused("NOT_CONFIGURED", "Choose a backup folder first"))?;
+    let backup = core
+        .begin_backup(Purpose::CopyNow, ctx_actor)
+        .map_err(|error| failed(snapshot::reason(&error)))?;
+    Ok(core.hand_over(backup))
+}
 
-    let mut out = Map::new();
-    out.insert("file".to_string(), json!(file));
-    Ok(out)
+/// The answer to `offsite:copyNow`.
+pub(crate) fn copied(core: &mut Core, done: BackupDone) -> Value {
+    envelope(done.copied().and_then(|(meta, file)| {
+        let file = file.to_string_lossy().into_owned();
+        let after = json!({ "path": meta.path, "offsite": file });
+        core.audit_backup(&done, &file, after).map_err(failed)?;
+        let mut out = Map::new();
+        out.insert("file".to_string(), json!(file));
+        Ok(out)
+    }))
 }
 
 fn pick_backup_file(core: &mut Core) -> Result<Map<String, Value>, OffsiteError> {
@@ -266,25 +255,9 @@ fn restore_from_file(
     Ok(Map::new())
 }
 
-/// Copy a fresh snapshot off-site when a folder and sealed key are set.
-///
-/// The manual and the nightly backup call this; the outcome is recorded in
-/// `offsite-last.json` for the Backup page.
-pub fn copy_after_snapshot(core: &mut Core, snapshot_zip: &Path) {
-    let Some(data) = data_dir(core) else {
-        return;
-    };
-    let Some(folder) = folder(core) else {
-        return;
-    };
-    if !offsite::has_recovery_password(core.host.as_ref(), &data) {
-        return;
-    }
-    let _ = offsite::copy_snapshot_offsite(
-        core.host.as_ref(),
-        &data,
-        Path::new(&folder),
-        snapshot_zip,
-        core.now(),
-    );
+/// The chosen off-site folder, if any.
+pub(crate) fn target(core: &Core) -> Option<Target> {
+    let data = data_dir(core)?;
+    let folder = folder(core)?;
+    Some(Target::new(core.host.as_ref(), &data, Path::new(&folder)))
 }

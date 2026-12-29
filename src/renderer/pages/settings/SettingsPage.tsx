@@ -72,7 +72,6 @@ import { EinvoicingTab } from './EinvoicingTab'
 import { EmailSettingsTab } from './EmailSettingsTab'
 import { InvoiceDesignerTab } from './InvoiceDesignerTab'
 import { ModulesTab } from './ModulesTab'
-import { PrintingCard } from './PrintingCard'
 import { RegionTaxTab } from './RegionTaxTab'
 
 /** Number and date formats offered: one per language, plus two English ones. */
@@ -282,10 +281,7 @@ export function SettingsPage() {
             data-testid="tab-content-localization"
             className="flex-1"
           >
-            <div className="grid gap-4">
-              <LocalizationTab />
-              <PrintingCard />
-            </div>
+            <LocalizationTab />
           </TabsContent>
           <TabsContent value="docDesigner" data-testid="tab-content-docDesigner" className="flex-1">
             <InvoiceDesignerTab />

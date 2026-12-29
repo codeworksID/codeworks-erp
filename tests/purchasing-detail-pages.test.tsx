@@ -73,6 +73,199 @@ describe('PoDetailPage', () => {
     )
   })
 
+  const inclusivePo = (over: Record<string, unknown> = {}) =>
+    makePo({
+      status: 'confirmed',
+      pricesIncludeTax: true,
+      subtotal: '150000.0000',
+      taxAmount: '16500.0000',
+      total: '166500.0000',
+      lines: [
+        {
+          id: 'pol-1',
+          itemId: 'item-1',
+          description: 'Widget',
+          qty: '10.0000',
+          unitPrice: '16650.0000',
+          taxRate: '11',
+          lineTotal: '166500.0000',
+        },
+      ],
+      ...over,
+    })
+  const withPo = (po: ReturnType<typeof makePo>) => ({
+    getPurchaseOrder: vi.fn(async () => ({ ok: true, purchaseOrder: po, lines: po.lines })),
+  })
+
+  it('a PO with tax in the price: the form and its bill start the same way', async () => {
+    const api = buildPurchasingApi(withPo(inclusivePo()))
+    mountRoute(api, 'poDetail', { id: 'po-1' })
+
+    // Edit: ticked, same total; unticking raises it and is sent as false.
+    await userEvent.click(await screen.findByTestId('purchasing-po-details-edit'))
+    const tick = screen.getByTestId('purchasing-po-prices-include-tax')
+    expect(tick).toBeChecked()
+    expect(screen.getByTestId('purchasing-po-totals-total')).toHaveTextContent('Rp 166.500')
+    expect(screen.getByTestId('purchasing-po-totals-tax')).toHaveTextContent('Rp 16.500')
+    expect(screen.getByTestId('purchasing-po-line-total-0')).toHaveTextContent('Rp 166.500')
+    await userEvent.click(tick)
+    expect(screen.getByTestId('purchasing-po-totals-total')).toHaveTextContent('Rp 184.815')
+    await userEvent.click(screen.getByTestId('purchasing-po-edit-save'))
+    await waitFor(() => expect(api.updatePurchaseOrder).toHaveBeenCalled())
+    const update = api.updatePurchaseOrder.mock.calls[0]?.[0]
+    expect(update).toMatchObject({ id: 'po-1', pricesIncludeTax: false })
+    // The date of a confirmed PO is fixed; sending it would be refused.
+    expect(update).not.toHaveProperty('issuedAtUtc')
+
+    await userEvent.click(await screen.findByTestId('purchasing-po-create-bill'))
+    await waitFor(() =>
+      expect(screen.getByTestId('purchasing-bill-totals-total')).toHaveTextContent('Rp 166.500')
+    )
+    expect(screen.getByTestId('purchasing-bill-prices-include-tax')).toBeChecked()
+    await userEvent.click(screen.getByTestId('purchasing-bill-create'))
+    await waitFor(() => expect(api.createVendorBill).toHaveBeenCalled())
+    expect(api.createVendorBill.mock.calls[0]?.[0]).toMatchObject({
+      purchaseOrderId: 'po-1',
+      pricesIncludeTax: true,
+    })
+  })
+
+  it('duplicating a PO with tax in the price keeps the tick', async () => {
+    const api = buildPurchasingApi(withPo(inclusivePo()))
+    mountRoute(api, 'poDetail', { id: 'po-1' })
+    await userEvent.click(await screen.findByTestId('po-detail-duplicate'))
+    await userEvent.click(await screen.findByTestId('purchasing-po-create'))
+    await waitFor(() => expect(api.createPurchaseOrder).toHaveBeenCalled())
+    expect(api.createPurchaseOrder.mock.calls[0]?.[0]).toMatchObject({ pricesIncludeTax: true })
+  })
+
+  const receipt = (id: string, status: string, billId: string | null = null) => ({
+    id,
+    documentNumber: `PB-${id}`,
+    status,
+    billId,
+    issuedAtUtc: 1_780_000_000,
+  })
+  const withReceipts = (receipts: unknown[]) => ({
+    call: vi.fn(async (channel: string) => {
+      if (channel === 'receipts:list') return { ok: true, receipts }
+      if (channel === 'receipts:bill') return { ok: true, billId: 'bill-9' }
+      return { ok: false, code: 'NOT_FOUND', message: channel }
+    }),
+  })
+
+  it('received goods are billed from the oldest open receipt, not from the PO', async () => {
+    const api = buildPurchasingApi({
+      ...withPo(inclusivePo({ progress: 'partly_billed' })),
+      ...withReceipts([
+        receipt('3', 'received'),
+        receipt('2', 'received'),
+        receipt('1', 'billed', 'bill-1'),
+        receipt('0', 'void'),
+      ]),
+      listVendorBills: vi.fn(async () => ({
+        ok: true,
+        vendorBills: [makeBill({ purchaseOrderId: 'po-1' })],
+      })),
+    })
+    mountRoute(api, 'poDetail', { id: 'po-1' })
+
+    const button = await screen.findByTestId('purchasing-po-bill-receipt')
+    expect(button).toHaveTextContent('Buat tagihan untuk PB-2')
+    expect(screen.queryByTestId('purchasing-po-create-bill')).toBeNull()
+    expect(screen.getByTestId('order-progress')).toHaveTextContent('Ditagih sebagian')
+    const linked = screen.getByTestId('po-detail-linked')
+    for (const number of ['PB-1', 'PB-2', 'PB-3', 'BILL-001/2026']) {
+      expect(linked).toHaveTextContent(number)
+    }
+    expect(linked).not.toHaveTextContent('PB-0')
+
+    await userEvent.click(button)
+    expect(api.call).toHaveBeenCalledWith('receipts:bill', { id: '2' })
+    await waitFor(() =>
+      expect(screen.getByTestId('route-probe')).toHaveTextContent('billDetail:bill-9')
+    )
+  })
+
+  it('a partly received PO with nothing left to bill points to its receipts', async () => {
+    const api = buildPurchasingApi({
+      ...withPo(inclusivePo({ progress: 'partly_billed' })),
+      ...withReceipts([]),
+    })
+    api.call.mockImplementation(async (channel: string, req?: { purchaseOrderId?: string }) => ({
+      ok: true,
+      receipts: req?.purchaseOrderId ? [receipt('1', 'billed', 'bill-1')] : [],
+      landedCosts: [],
+      channel,
+    }))
+    mountRoute(api, 'poDetail', { id: 'po-1' })
+    await userEvent.click(await screen.findByTestId('purchasing-po-open-receipts'))
+    expect(await screen.findByTestId('receipts-tab')).toBeInTheDocument()
+  })
+
+  it('with only services left, the bill form starts from those', async () => {
+    const po = inclusivePo({ progress: 'services_left' })
+    const fee = { ...po.lines[0], id: 'pol-2', itemId: 'item-2', qty: '2.0000' }
+    const api = buildPurchasingApi({
+      ...withReceipts([receipt('1', 'billed', 'bill-1')]),
+      getPurchaseOrder: vi.fn(async () => ({
+        ok: true,
+        purchaseOrder: po,
+        lines: [...po.lines, fee],
+        openServiceLines: [fee],
+      })),
+    })
+    mountRoute(api, 'poDetail', { id: 'po-1' })
+    expect(await screen.findByTestId('order-progress')).toHaveTextContent('Jasa belum ditagih')
+    await userEvent.click(screen.getByTestId('purchasing-po-create-bill'))
+    await waitFor(() =>
+      expect((screen.getByTestId('purchasing-bill-line-qty-0') as HTMLInputElement).value).toBe('2')
+    )
+    expect(screen.queryByTestId('purchasing-bill-line-qty-1')).toBeNull()
+  })
+
+  it('editing names the stored lines; a refused change says why', async () => {
+    const api = buildPurchasingApi({
+      ...withPo(inclusivePo()),
+      updatePurchaseOrder: vi.fn(async () => ({
+        ok: false,
+        code: 'PURCHASING_INVALID_INPUT',
+        message: 'order_qty_below_received: SKU-A 3.0000 < 4.0000',
+      })),
+    })
+    mountRoute(api, 'poDetail', { id: 'po-1' })
+    await userEvent.click(await screen.findByTestId('purchasing-po-details-edit'))
+    await userEvent.click(screen.getByTestId('purchasing-po-edit-save'))
+    await waitFor(() => expect(api.updatePurchaseOrder).toHaveBeenCalled())
+    expect(api.updatePurchaseOrder.mock.calls[0]?.[0]).toMatchObject({
+      lines: [{ id: 'pol-1', itemId: 'item-1' }],
+    })
+    expect(
+      await screen.findByText(/SKU-A: jumlah tidak boleh kurang dari 4 yang sudah ada/)
+    ).toBeInTheDocument()
+  })
+
+  it('a refused bill says why in plain words', async () => {
+    const api = buildPurchasingApi({
+      ...withPo(inclusivePo()),
+      createVendorBill: vi.fn(async () => ({
+        ok: false,
+        code: 'PURCHASING_INVALID_INPUT',
+        message: 'purchase_order_has_receipts: bill the order through its goods receipts',
+      })),
+    })
+    mountRoute(api, 'poDetail', { id: 'po-1' })
+    await userEvent.click(await screen.findByTestId('purchasing-po-create-bill'))
+    await waitFor(() =>
+      expect((screen.getByTestId('purchasing-bill-line-qty-0') as HTMLInputElement).value).toBe(
+        '10'
+      )
+    )
+    await userEvent.click(screen.getByTestId('purchasing-bill-create'))
+    expect(await screen.findByText('Gagal menyimpan')).toBeInTheDocument()
+    expect(screen.getByText(/PO ini sudah punya penerimaan barang/)).toBeInTheDocument()
+  })
+
   it('duplicate opens a prefilled new-PO form', async () => {
     const api = buildPurchasingApi()
     mountRoute(api, 'poDetail', { id: 'po-1' })

@@ -3,7 +3,7 @@
  * purchasesBySupplier, salesByItem, salesByPeriod, ppnSummary and the
  * e-Faktur (Coretax XML) export reports:exportEfaktur.
  *
- * Runs against the TypeScript backend (oracle) and the Rust port. Access
+ * Runs against the Rust core. Access
  * rules for every reports:* channel are in reports.test.ts.
  *
  * Fixture (`docs()`): invoices, credit notes, bills and debit notes over
@@ -18,7 +18,7 @@
  */
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { ADMIN_WINDOW, STAFF_WINDOW, signInBoth } from './fixtures'
 import { BACKENDS, type Envelope, T0 } from './harness'
 import { startWithHost } from './host-kit'
@@ -38,8 +38,6 @@ import {
   vendorBill,
   warehouse,
 } from './reports-kit'
-
-vi.mock('electron', async () => (await import('./host-kit')).hostElectronMock('reports-corners'))
 
 const ZERO = '0.0000'
 /** Nov 1 2026 00:00 → Jan 31 2027 23:59:59, local. */

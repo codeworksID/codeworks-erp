@@ -142,6 +142,21 @@ export function movementTypeLabel(t: T, refType: string | null): string {
     case 'stock_transfer':
       label = t('inventory.move.transfer')
       break
+    case 'goods_receipt':
+      label = t('inventory.move.goodsReceipt')
+      break
+    case 'delivery_order':
+      label = t('inventory.move.deliveryOrder')
+      break
+    case 'work_order':
+      label = t('inventory.move.workOrder')
+      break
+    case 'project_cost':
+      label = t('inventory.move.projectCost')
+      break
+    case 'landed_cost':
+      label = t('inventory.move.landedCost')
+      break
     case 'receipt':
     case 'manual_receipt':
       label = t('inventory.move.receive')
@@ -153,10 +168,13 @@ export function movementTypeLabel(t: T, refType: string | null): string {
     case null:
     case undefined:
     case '':
+    case 'manual':
+    case 'stock_movement':
       label = t('inventory.move.manual')
       break
     default:
-      label = base
+      // A kind this version does not know: never show its internal name.
+      label = t('inventory.move.other')
   }
   return voided ? t('inventory.move.voided', { label }) : label
 }

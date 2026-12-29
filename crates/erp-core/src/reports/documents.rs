@@ -4,6 +4,8 @@
 //! Only posted / paid invoices and bills count (notes: posted), soft-deleted
 //! rows are excluded, and every amount is base currency in 4-dp strings.
 
+use std::collections::HashMap;
+
 use rusqlite::{params, Connection, OptionalExtension};
 use rust_decimal::Decimal;
 use serde_json::{json, Value};
@@ -11,6 +13,7 @@ use serde_json::{json, Value};
 use super::buckets::{bucket_key, enumerate_buckets, Granularity};
 use super::ReportError;
 use crate::jsfmt::{locale_compare_text, parse_decimal, round_significant, to_fixed};
+use crate::localtime::oldest_day_first;
 use crate::money::money;
 
 pub(crate) const DOC_DATE_SQL: &str = "COALESCE(d.issued_at_utc, d.posted_at_utc, d.created_at)";
@@ -156,12 +159,11 @@ fn load_docs(
                 p.name AS party_name, p.tax_id AS party_tax_id,
                 {tax_type} AS party_tax_id_type,
                 d.currency_code, d.fx_rate_locked, d.tax_amount, d.total,
-                {doc_date} AS doc_date
+                {doc_date} AS doc_date, d.rowid
          FROM {table} d LEFT JOIN {party_table} p ON p.id = d.{party}
          WHERE d.deleted_at IS NULL
            AND d.status IN ({placeholders})
-           AND {doc_date} >= ? AND {doc_date} <= ?
-         ORDER BY doc_date ASC, d.id ASC",
+           AND {doc_date} >= ? AND {doc_date} <= ?",
         party = spec.party_column,
         tax_type = spec.tax_id_type_sql,
         doc_date = DOC_DATE_SQL,
@@ -176,7 +178,7 @@ fn load_docs(
     binds.push(rusqlite::types::Value::Integer(from));
     binds.push(rusqlite::types::Value::Integer(to));
     let rows = statement.query_map(rusqlite::params_from_iter(binds), |row| {
-        Ok(DocRow {
+        let doc = DocRow {
             id: row.get(0)?,
             document_number: row.get(1)?,
             party_id: row.get(2)?,
@@ -189,13 +191,12 @@ fn load_docs(
             tax_amount: row.get(9)?,
             total: row.get(10)?,
             doc_date: row.get(11)?,
-        })
+        };
+        Ok((doc.doc_date, row.get(12)?, doc))
     })?;
-    let mut docs = Vec::new();
-    for row in rows {
-        docs.push(row?);
-    }
-    Ok(docs)
+    Ok(oldest_day_first(
+        rows.collect::<rusqlite::Result<Vec<_>>>()?,
+    ))
 }
 
 struct DocAmounts {
@@ -237,13 +238,37 @@ struct PartyAcc {
     returns: Decimal,
 }
 
-fn party_acc<'a>(acc: &'a mut Vec<PartyAcc>, row: &DocRow) -> Option<&'a mut PartyAcc> {
-    let party_id = row.party_id.clone().unwrap_or_default();
-    if let Some(index) = acc.iter().position(|entry| entry.party_id == party_id) {
-        return acc.get_mut(index);
+/// Totals in first-seen order, found by id.
+struct Found<T> {
+    list: Vec<T>,
+    at: HashMap<String, usize>,
+}
+
+impl<T> Found<T> {
+    fn new() -> Self {
+        Found {
+            list: Vec::new(),
+            at: HashMap::new(),
+        }
     }
-    acc.push(PartyAcc {
-        party_id,
+
+    fn entry(&mut self, id: &str, start: impl FnOnce() -> T) -> &mut T {
+        let index = match self.at.get(id) {
+            Some(&index) => index,
+            None => {
+                self.at.insert(id.to_string(), self.list.len());
+                self.list.push(start());
+                self.list.len() - 1
+            }
+        };
+        &mut self.list[index]
+    }
+}
+
+fn party_acc<'a>(acc: &'a mut Found<PartyAcc>, row: &DocRow) -> &'a mut PartyAcc {
+    let party_id = row.party_id.as_deref().unwrap_or_default();
+    acc.entry(party_id, || PartyAcc {
+        party_id: party_id.to_string(),
         code: row.party_code.clone().unwrap_or_default(),
         name: row.party_name.clone().unwrap_or_default(),
         count: 0,
@@ -251,8 +276,7 @@ fn party_acc<'a>(acc: &'a mut Vec<PartyAcc>, row: &DocRow) -> Option<&'a mut Par
         tax: Decimal::ZERO,
         total: Decimal::ZERO,
         returns: Decimal::ZERO,
-    });
-    acc.last_mut()
+    })
 }
 
 fn by_party(
@@ -262,12 +286,10 @@ fn by_party(
     return_kind: DocKind,
 ) -> Result<Value, ReportError> {
     let (from, to) = range(payload);
-    let mut acc: Vec<PartyAcc> = Vec::new();
+    let mut acc: Found<PartyAcc> = Found::new();
     for row in load_docs(conn, doc_kind, from, to)? {
         let amounts = doc_amounts(&row)?;
-        let Some(entry) = party_acc(&mut acc, &row) else {
-            continue;
-        };
+        let entry = party_acc(&mut acc, &row);
         entry.count += 1;
         entry.dpp = d_add(entry.dpp, amounts.dpp)?;
         entry.tax = d_add(entry.tax, amounts.tax)?;
@@ -275,9 +297,7 @@ fn by_party(
     }
     for row in load_docs(conn, return_kind, from, to)? {
         let amounts = doc_amounts(&row)?;
-        let Some(entry) = party_acc(&mut acc, &row) else {
-            continue;
-        };
+        let entry = party_acc(&mut acc, &row);
         entry.returns = d_add(entry.returns, amounts.dpp)?;
     }
 
@@ -289,7 +309,7 @@ fn by_party(
         Decimal::ZERO,
     );
     let mut rows = Vec::new();
-    for entry in &acc {
+    for entry in &acc.list {
         totals.0 += entry.count;
         totals.1 = d_add(totals.1, entry.dpp)?;
         totals.2 = d_add(totals.2, entry.tax)?;
@@ -356,17 +376,13 @@ struct ItemAcc {
     cogs: Decimal,
 }
 
-fn item_acc<'a>(acc: &'a mut Vec<ItemAcc>, item_id: &str) -> Option<&'a mut ItemAcc> {
-    if let Some(index) = acc.iter().position(|entry| entry.item_id == item_id) {
-        return acc.get_mut(index);
-    }
-    acc.push(ItemAcc {
+fn item_acc<'a>(acc: &'a mut Found<ItemAcc>, item_id: &str) -> &'a mut ItemAcc {
+    acc.entry(item_id, || ItemAcc {
         item_id: item_id.to_string(),
         qty: Decimal::ZERO,
         revenue: Decimal::ZERO,
         cogs: Decimal::ZERO,
-    });
-    acc.last_mut()
+    })
 }
 
 fn pct(margin: Decimal, revenue: Decimal) -> Result<Value, ReportError> {
@@ -379,11 +395,11 @@ fn pct(margin: Decimal, revenue: Decimal) -> Result<Value, ReportError> {
 
 pub(super) fn sales_by_item(conn: &Connection, payload: &Value) -> Result<Value, ReportError> {
     let (from, to) = range(payload);
-    let mut acc: Vec<ItemAcc> = Vec::new();
+    let mut acc: Found<ItemAcc> = Found::new();
 
     for invoice in load_docs(conn, DocKind::Invoice, from, to)? {
         {
-            let mut statement = conn.prepare(
+            let mut statement = conn.prepare_cached(
                 "SELECT item_id, qty, unit_price FROM sales_invoice_lines WHERE sales_invoice_id = ?",
             )?;
             let rows = statement.query_map(params![invoice.id], |row| {
@@ -395,9 +411,7 @@ pub(super) fn sales_by_item(conn: &Connection, payload: &Value) -> Result<Value,
             })?;
             for row in rows {
                 let (item_id, qty, unit_price) = row?;
-                let Some(entry) = item_acc(&mut acc, &item_id) else {
-                    continue;
-                };
+                let entry = item_acc(&mut acc, &item_id);
                 let qty_value = parse_decimal(&qty)?;
                 entry.qty = d_add(entry.qty, qty_value)?;
                 let amount = d_mul(qty_value, parse_decimal(&unit_price)?)?;
@@ -408,7 +422,7 @@ pub(super) fn sales_by_item(conn: &Connection, payload: &Value) -> Result<Value,
             }
         }
         {
-            let mut statement = conn.prepare(
+            let mut statement = conn.prepare_cached(
                 "SELECT item_id, qty_out, unit_cost FROM stock_movements WHERE ref_type = ? AND ref_id = ?",
             )?;
             let rows = statement.query_map(params!["sales_invoice", invoice.id], |row| {
@@ -420,9 +434,7 @@ pub(super) fn sales_by_item(conn: &Connection, payload: &Value) -> Result<Value,
             })?;
             for row in rows {
                 let (item_id, qty_out, unit_cost) = row?;
-                let Some(entry) = item_acc(&mut acc, &item_id) else {
-                    continue;
-                };
+                let entry = item_acc(&mut acc, &item_id);
                 entry.cogs = d_add(
                     entry.cogs,
                     d_mul(parse_decimal(&qty_out)?, parse_decimal(&unit_cost)?)?,
@@ -434,7 +446,7 @@ pub(super) fn sales_by_item(conn: &Connection, payload: &Value) -> Result<Value,
     if table_exists(conn, "sales_credit_note_lines")? {
         for note in load_docs(conn, DocKind::CreditNote, from, to)? {
             {
-                let mut statement = conn.prepare(
+                let mut statement = conn.prepare_cached(
                     "SELECT item_id, qty, unit_price FROM sales_credit_note_lines
                      WHERE credit_note_id = ? AND item_id IS NOT NULL",
                 )?;
@@ -447,9 +459,7 @@ pub(super) fn sales_by_item(conn: &Connection, payload: &Value) -> Result<Value,
                 })?;
                 for row in rows {
                     let (item_id, qty, unit_price) = row?;
-                    let Some(entry) = item_acc(&mut acc, &item_id) else {
-                        continue;
-                    };
+                    let entry = item_acc(&mut acc, &item_id);
                     let qty_value = parse_decimal(&qty)?;
                     entry.qty = d_sub(entry.qty, qty_value)?;
                     let amount = d_mul(qty_value, parse_decimal(&unit_price)?)?;
@@ -460,7 +470,7 @@ pub(super) fn sales_by_item(conn: &Connection, payload: &Value) -> Result<Value,
                 }
             }
             {
-                let mut statement = conn.prepare(
+                let mut statement = conn.prepare_cached(
                     "SELECT item_id, qty_in, unit_cost FROM stock_movements WHERE ref_type = ? AND ref_id = ?",
                 )?;
                 let rows = statement.query_map(params!["sales_credit_note", note.id], |row| {
@@ -472,9 +482,7 @@ pub(super) fn sales_by_item(conn: &Connection, payload: &Value) -> Result<Value,
                 })?;
                 for row in rows {
                     let (item_id, qty_in, unit_cost) = row?;
-                    let Some(entry) = item_acc(&mut acc, &item_id) else {
-                        continue;
-                    };
+                    let entry = item_acc(&mut acc, &item_id);
                     entry.cogs = d_sub(
                         entry.cogs,
                         d_mul(parse_decimal(&qty_in)?, parse_decimal(&unit_cost)?)?,
@@ -487,7 +495,7 @@ pub(super) fn sales_by_item(conn: &Connection, payload: &Value) -> Result<Value,
     let mut statement = conn.prepare("SELECT sku, name FROM items WHERE id = ?")?;
     let mut totals = (Decimal::ZERO, Decimal::ZERO, Decimal::ZERO);
     let mut rows: Vec<(Decimal, Value)> = Vec::new();
-    for entry in &acc {
+    for entry in &acc.list {
         let item: Option<(String, String)> = statement
             .query_row(params![entry.item_id], |row| Ok((row.get(0)?, row.get(1)?)))
             .optional()?;

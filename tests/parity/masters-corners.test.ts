@@ -2,7 +2,7 @@
  * Parity — corner cases for customers, suppliers and their balance
  * summaries.
  *
- * Runs against the TypeScript backend (oracle) and the Rust port.
+ * Runs against the Rust core.
  *
  * Covered: error codes chosen by case-insensitive substring tests in a
  * fixed order (so text echoed from the input can steer them), which unique
@@ -16,7 +16,7 @@
  * overpayment, foreign-currency sign mismatch, negative zero, last
  * activity sources, 20-significant-digit arithmetic, bill AP value rules.
  */
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import {
   DAY,
   insertBill,
@@ -36,8 +36,6 @@ import {
   signInBoth,
 } from './fixtures'
 import { BACKENDS, type Backend, T0 } from './harness'
-
-vi.mock('electron', async () => (await import('./electron-mock')).electronMock)
 
 async function summary(backend: Backend, channel: 'customer' | 'supplier', id: string) {
   const res =
@@ -101,7 +99,7 @@ describe.each(BACKENDS)('masters corners ($name backend)', (backend) => {
       })
     })
 
-    it('reports the code index when both code and tax id clash, and treats a blank tax id as a value', async () => {
+    it('reports the code index when both code and tax id clash, and stores a blank tax id as none', async () => {
       await saveCustomer({ code: 'C1', name: 'a', taxId: 'T1' })
       expect(await saveCustomer({ code: 'C1', name: 'b', taxId: 'T1' })).toEqual({
         ok: false,
@@ -109,12 +107,8 @@ describe.each(BACKENDS)('masters corners ($name backend)', (backend) => {
         message: 'customer_code_exists: C1',
       })
       const blank = await saveCustomer({ code: 'C2', name: 'b', taxId: '' })
-      expect((blank.customer as { taxId: string }).taxId).toBe('')
-      expect(await saveCustomer({ code: 'C3', name: 'b', taxId: '' })).toEqual({
-        ok: false,
-        code: 'MASTERS_DUPLICATE_TAX_ID',
-        message: 'duplicate_tax_id: ',
-      })
+      expect((blank.customer as { taxId: string | null }).taxId).toBeNull()
+      expect(await saveCustomer({ code: 'C3', name: 'b', taxId: ' ' })).toMatchObject({ ok: true })
     })
 
     it('checks not-found before normalising on update, and the country before the NITKU on create', async () => {
@@ -136,6 +130,24 @@ describe.each(BACKENDS)('masters corners ($name backend)', (backend) => {
   })
 
   describe('updates', () => {
+    it('an emptied tax id is removed, for any number of customers and suppliers', async () => {
+      for (const [save, key] of [
+        [saveCustomer, 'customer'],
+        [saveSupplier, 'supplier'],
+      ] as const) {
+        for (const n of ['1', '2']) {
+          const made = (await save({ code: `T${n}`, name: n, taxId: `N${n}` }))[key] as {
+            id: string
+          }
+          expect((await save({ id: made.id, name: n }))[key]).toMatchObject({ taxId: `N${n}` })
+          expect((await save({ id: made.id, name: n, taxId: '' }))[key]).toMatchObject({
+            taxId: null,
+          })
+        }
+        expect(await save({ code: 'T3', name: '3', taxId: 'N1' })).toMatchObject({ ok: true })
+      }
+    })
+
     it('reports clashes on update with the trimmed code and merged tax id, and may reuse a deleted code', async () => {
       const a = await saveCustomer({ code: 'K1', name: 'A', taxId: 'TA' })
       const b = await saveCustomer({ code: 'K3', name: 'B', taxId: 'TB' })

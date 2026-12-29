@@ -5,12 +5,59 @@
 //! the upper-cased extension, and main writes the decoded bytes itself.
 
 use std::fs;
+use std::io::{self, Write};
+use std::path::{Path, PathBuf};
 
 use serde_json::{json, Value};
 
 use crate::dispatch::Core;
 use crate::guard;
 use crate::host::FileFilter;
+
+/// Save a file somebody asked for. It goes to their Downloads folder, where
+/// people look for it, and never replaces a file there: a second one becomes
+/// "name (2).pdf". Without a usable Downloads folder it goes to `exports`.
+pub(crate) fn save_export(
+    downloads: Option<&Path>,
+    exports: Option<&Path>,
+    name: &str,
+    bytes: &[u8],
+) -> io::Result<PathBuf> {
+    if let Some(saved) = downloads.and_then(|dir| save_beside(dir, name, bytes).ok()) {
+        return Ok(saved);
+    }
+    let dir = exports.ok_or_else(|| io::Error::other("the data folder is not configured"))?;
+    fs::create_dir_all(dir)?;
+    let path = dir.join(name);
+    fs::write(&path, bytes)?;
+    Ok(path)
+}
+
+fn save_beside(dir: &Path, name: &str, bytes: &[u8]) -> io::Result<PathBuf> {
+    let (stem, ext) = name.rsplit_once('.').unwrap_or((name, ""));
+    let mut number = 1;
+    loop {
+        let path = dir.join(match number {
+            1 => name.to_string(),
+            _ if ext.is_empty() => format!("{stem} ({number})"),
+            _ => format!("{stem} ({number}).{ext}"),
+        });
+        match fs::File::create_new(&path) {
+            Ok(mut file) => {
+                if let Err(error) = file.write_all(bytes) {
+                    drop(file);
+                    let _ = fs::remove_file(&path);
+                    return Err(error);
+                }
+                return Ok(path);
+            }
+            Err(error) if error.kind() == io::ErrorKind::AlreadyExists && number < 1000 => {
+                number += 1;
+            }
+            Err(error) => return Err(error),
+        }
+    }
+}
 
 /// Node's `Buffer.from(text, 'base64')`: accept URL-safe characters and
 /// whitespace, drop anything else, and stop at the first `=`.
@@ -97,7 +144,7 @@ pub(crate) fn handle(
 
 #[cfg(test)]
 mod tests {
-    use super::decode_base64;
+    use super::*;
 
     #[test]
     fn decodes_like_node_buffer() {
@@ -109,5 +156,28 @@ mod tests {
         assert_eq!(decode_base64(""), Vec::<u8>::new());
         assert_eq!(decode_base64("!!!!"), Vec::<u8>::new());
         assert_eq!(decode_base64("aGk=aGk="), b"hi");
+    }
+
+    #[test]
+    fn a_saved_file_goes_to_downloads_and_never_replaces_one() {
+        let root = std::env::temp_dir().join(format!("erp-export-{}", nanoid::nanoid!()));
+        let (downloads, exports) = (root.join("Downloads"), root.join("exports"));
+        fs::create_dir_all(&downloads).expect("downloads");
+        let save = |bytes: &[u8]| {
+            save_export(Some(&downloads), Some(&exports), "invoice-1.pdf", bytes).expect("save")
+        };
+        assert_eq!(save(b"one"), downloads.join("invoice-1.pdf"));
+        assert_eq!(save(b"two"), downloads.join("invoice-1 (2).pdf"));
+        assert_eq!(
+            fs::read(downloads.join("invoice-1.pdf")).expect("first"),
+            b"one"
+        );
+        assert!(!exports.exists());
+
+        // The Downloads folder can be missing, for example on a lost network drive.
+        fs::remove_dir_all(&downloads).expect("remove");
+        assert_eq!(save(b"three"), exports.join("invoice-1.pdf"));
+        assert!(save_export(None, None, "x.pdf", b"x").is_err());
+        let _ = fs::remove_dir_all(&root);
     }
 }

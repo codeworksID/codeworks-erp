@@ -90,6 +90,38 @@ pub(crate) fn require_string_len(
     Ok(())
 }
 
+/// A name people pick records by: present, and not just spaces.
+pub(crate) fn require_name(object: &Map<String, Value>) -> Result<(), String> {
+    require_string_len(object, "name", 1, None)?;
+    not_blank(object)
+}
+
+/// `email`, when sent, is blank or passes the company profile's rule.
+fn contact_email(object: &Map<String, Value>) -> Result<(), String> {
+    optional_string(object, "email")?;
+    match object.get("email").and_then(Value::as_str) {
+        Some(raw) => {
+            let email = crate::jsfmt::js_trim(raw);
+            if email.is_empty() || is_valid_email(email) {
+                Ok(())
+            } else {
+                Err("email: invalid email".to_string())
+            }
+        }
+        None => Ok(()),
+    }
+}
+
+/// `name`, when sent, must hold more than spaces.
+pub(crate) fn not_blank(object: &Map<String, Value>) -> Result<(), String> {
+    match object.get("name").and_then(Value::as_str) {
+        Some(name) if crate::jsfmt::js_trim(name).is_empty() => {
+            Err("name: must not be blank".to_string())
+        }
+        _ => Ok(()),
+    }
+}
+
 /// Optional field: absent is fine; present must be a non-empty string.
 pub(crate) fn optional_string_len(
     object: &Map<String, Value>,
@@ -545,8 +577,8 @@ pub(crate) fn date_regex() -> &'static Regex {
 pub(crate) fn validate_save_customer(object: &Map<String, Value>) -> Result<(), String> {
     optional_string(object, "id")?;
     optional_string(object, "code")?;
-    require_string_len(object, "name", 1, None)?;
-    optional_string(object, "email")?;
+    require_name(object)?;
+    contact_email(object)?;
     optional_string(object, "phone")?;
     optional_string(object, "address")?;
     optional_string_len(object, "defaultCurrency", 1, None)?;
@@ -561,8 +593,8 @@ pub(crate) fn validate_save_customer(object: &Map<String, Value>) -> Result<(), 
 pub(crate) fn validate_save_supplier(object: &Map<String, Value>) -> Result<(), String> {
     optional_string(object, "id")?;
     optional_string(object, "code")?;
-    require_string_len(object, "name", 1, None)?;
-    optional_string(object, "email")?;
+    require_name(object)?;
+    contact_email(object)?;
     optional_string(object, "phone")?;
     optional_string(object, "address")?;
     optional_string_len(object, "defaultCurrency", 1, None)?;
@@ -757,7 +789,17 @@ pub fn validate(channel: &str, payload: &Value) -> Result<(), String> {
         }
         "auth:validateSession" | "auth:logout" => require_string_len(object, "token", 1, None),
         "auth:lock" => optional_string_len(object, "token", 1, None),
-        "auth:needsSetup" | "auth:getMode" | "auth:autoLogin" | "users:list" => Ok(()),
+        "auth:needsSetup"
+        | "auth:getMode"
+        | "auth:autoLogin"
+        | "auth:getRecoveryStatus"
+        | "users:list" => Ok(()),
+        "auth:createRecoveryCode" => require_string_len(object, "password", 1, Some(256)),
+        "auth:resetWithRecoveryCode" => {
+            require_string_len(object, "username", 1, Some(64))?;
+            require_string_len(object, "code", 1, Some(64))?;
+            require_string_len(object, "newPassword", 1, Some(256))
+        }
         "auth:createInitialAdmin" => {
             require_string_len(object, "username", 3, Some(64))?;
             require_string_len(object, "password", 8, Some(256))

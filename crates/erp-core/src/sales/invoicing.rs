@@ -12,6 +12,7 @@ use crate::commerce;
 use crate::inventory::{self, InvError, StockMoveInput};
 use crate::masters;
 use crate::money;
+use crate::order_progress::{self, SALES};
 use crate::party_summary;
 use crate::region;
 use crate::stock_lots::{self, Direction, LotAllocation};
@@ -25,6 +26,7 @@ pub(crate) struct InvoiceRow {
     pub customer_name: Option<String>,
     pub sales_order_id: Option<String>,
     pub sales_quote_id: Option<String>,
+    pub delivery_order_id: Option<String>,
     pub currency_code: String,
     pub fx_rate_locked_at: Option<i64>,
     pub fx_rate_locked: String,
@@ -114,6 +116,7 @@ fn read_invoice_row_inner(row: &rusqlite::Row<'_>) -> rusqlite::Result<InvoiceRo
         created_at: row.get(18)?,
         updated_at: row.get(19)?,
         prices_include_tax: row.get(20)?,
+        delivery_order_id: row.get(21)?,
     })
 }
 
@@ -254,7 +257,7 @@ pub(crate) fn invoice_shape(conn: &Connection, row: &InvoiceRow) -> SalesResult<
     )?;
     let zero = money_str(&Decimal::ZERO);
     let is_void = row.status == "void";
-    Ok(with_prices_include_tax(
+    let mut shape = with_prices_include_tax(
         json!({
             "id": row.id,
             "documentNumber": row.document_number,
@@ -283,7 +286,11 @@ pub(crate) fn invoice_shape(conn: &Connection, row: &InvoiceRow) -> SalesResult<
             "updatedAt": row.updated_at,
         }),
         row.prices_include_tax,
-    ))
+    );
+    if let Some(delivery_order_id) = &row.delivery_order_id {
+        shape["deliveryOrderId"] = json!(delivery_order_id);
+    }
+    Ok(shape)
 }
 
 pub(crate) fn get_invoice(conn: &Connection, id: &str) -> SalesResult<Option<Value>> {
@@ -397,19 +404,22 @@ fn parse_create_input(payload: &Value) -> SalesResult<CreateInvoiceInput> {
     })
 }
 
-fn assert_no_deliveries(conn: &Connection, sales_order_id: &str) -> SalesResult<()> {
-    let found: Option<i64> = conn
-        .query_row(
-            "SELECT 1 FROM delivery_orders WHERE sales_order_id = ? \
-             AND status IN ('shipped','invoiced') AND deleted_at IS NULL LIMIT 1",
-            params![sales_order_id],
-            |row| row.get(0),
-        )
-        .optional()?;
-    if found.is_some() {
-        return Err(Failure::plain(
-            "sales_order_has_deliveries: invoice the order through its surat jalan",
-        ));
+/// Goods of an order that has delivery notes are invoiced from those notes; an
+/// invoice made straight from such an order may only carry services.
+fn assert_deliveries_allow(
+    conn: &Connection,
+    sales_order_id: &str,
+    lines: &[CreateInvoiceLineInput],
+) -> SalesResult<()> {
+    if !order_progress::has_notes(conn, &SALES, sales_order_id)? {
+        return Ok(());
+    }
+    for line in lines {
+        if !is_service_item(conn, &line.item_id)? {
+            return Err(Failure::plain(
+                "sales_order_has_deliveries: invoice the order through its surat jalan",
+            ));
+        }
     }
     Ok(())
 }
@@ -447,6 +457,10 @@ fn consume_sales_order(
             "sales_order_currency_mismatch: invoice currency differs from the order",
         ));
     }
+    if so_status == "confirmed" && order_progress::has_notes(conn, &SALES, so_id)? {
+        // Only its services are left for this invoice; `sync` decides.
+        return Ok(());
+    }
     if so_status != "confirmed" {
         return Err(denied_transition(&so_status, "invoiced"));
     }
@@ -460,30 +474,6 @@ fn consume_sales_order(
         "sales_order",
         so_id,
     )
-}
-
-fn release_sales_order(
-    conn: &Connection,
-    so_id: &str,
-    except_invoice: &str,
-    now: i64,
-) -> SalesResult<()> {
-    let other: Option<i64> = conn
-        .query_row(
-            "SELECT 1 FROM sales_invoices WHERE sales_order_id = ? AND id <> ? AND deleted_at IS NULL \
-             AND status <> 'void' LIMIT 1",
-            params![so_id, except_invoice],
-            |row| row.get(0),
-        )
-        .optional()?;
-    if other.is_some() {
-        return Ok(());
-    }
-    conn.execute(
-        "UPDATE sales_orders SET status = 'confirmed', updated_at = ? WHERE id = ? AND status = 'invoiced'",
-        params![now, so_id],
-    )?;
-    Ok(())
 }
 
 fn release_quote(
@@ -508,17 +498,6 @@ fn release_quote(
         params![now, quote_id],
     )?;
     Ok(())
-}
-
-fn delivery_of(conn: &Connection, invoice_id: &str) -> SalesResult<Option<String>> {
-    let row: Option<Option<String>> = conn
-        .query_row(
-            "SELECT delivery_order_id FROM sales_invoices WHERE id = ?",
-            params![invoice_id],
-            |row| row.get(0),
-        )
-        .optional()?;
-    Ok(row.flatten())
 }
 
 fn delivered_cost(
@@ -604,6 +583,29 @@ pub(crate) fn create_invoice_in_tx(
     actor: Option<&str>,
     payload: &Value,
 ) -> SalesResult<Value> {
+    insert_invoice(transaction, now, actor, payload, None)
+}
+
+/// Create the draft invoice of a delivery note, linked to the note and to its
+/// order. The note flips itself to `invoiced` in the same transaction and then
+/// calls `order_progress::sync`.
+pub(crate) fn create_delivery_invoice_in_tx(
+    transaction: &Transaction<'_>,
+    now: i64,
+    actor: Option<&str>,
+    payload: &Value,
+    delivery_order_id: &str,
+) -> SalesResult<Value> {
+    insert_invoice(transaction, now, actor, payload, Some(delivery_order_id))
+}
+
+fn insert_invoice(
+    transaction: &Transaction<'_>,
+    now: i64,
+    actor: Option<&str>,
+    payload: &Value,
+    delivery_order_id: Option<&str>,
+) -> SalesResult<Value> {
     let input = parse_create_input(payload)?;
     let id = nanoid::nanoid!();
     let issued_at = input.issued_at_utc.unwrap_or(now);
@@ -618,8 +620,12 @@ pub(crate) fn create_invoice_in_tx(
         Some(due) => due,
         None => default_due_at(transaction, &input.customer_id, issued_at)?,
     };
-    if let Some(sales_order_id) = &input.sales_order_id {
-        assert_no_deliveries(transaction, sales_order_id)?;
+    let direct_order = input
+        .sales_order_id
+        .as_ref()
+        .filter(|_| delivery_order_id.is_none());
+    if let Some(sales_order_id) = direct_order {
+        assert_deliveries_allow(transaction, sales_order_id, &input.lines)?;
         consume_sales_order(
             transaction,
             sales_order_id,
@@ -682,16 +688,17 @@ pub(crate) fn create_invoice_in_tx(
     let document_number = sequences::allocate(transaction, now, actor, "sales_invoice")?;
     transaction.execute(
         "INSERT INTO sales_invoices (id, document_number, customer_id, sales_order_id, \
-         sales_quote_id, currency_code, fx_rate_locked_at, fx_rate_locked, subtotal, tax_amount, \
-         prices_include_tax, total, status, issued_at_utc, posted_at_utc, due_at_utc, deleted_at, \
-         created_by_user_id, created_at, updated_at) \
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'draft', ?, NULL, ?, NULL, ?, ?, ?)",
+         sales_quote_id, delivery_order_id, currency_code, fx_rate_locked_at, fx_rate_locked, \
+         subtotal, tax_amount, prices_include_tax, total, status, issued_at_utc, posted_at_utc, \
+         due_at_utc, deleted_at, created_by_user_id, created_at, updated_at) \
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'draft', ?, NULL, ?, NULL, ?, ?, ?)",
         params![
             id,
             document_number,
             input.customer_id,
             input.sales_order_id,
             input.sales_quote_id,
+            delivery_order_id,
             input.currency_code,
             fx_rate_locked_at,
             fx_rate_locked,
@@ -714,6 +721,11 @@ pub(crate) fn create_invoice_in_tx(
         &doc_lines,
         &totals,
     )?;
+    if let Some(sales_order_id) = direct_order {
+        if order_progress::has_notes(transaction, &SALES, sales_order_id)? {
+            order_progress::sync(transaction, &SALES, sales_order_id, now)?;
+        }
+    }
     transaction.execute(
         "UPDATE sales_invoices SET salesperson_id = (SELECT salesperson_id FROM customers WHERE id = ?) \
          WHERE id = ?",
@@ -773,6 +785,8 @@ pub(crate) fn update_invoice(
         .unwrap_or(&before.currency_code)
         .to_string();
     let sales_order_id = match payload.get("salesOrderId") {
+        // The invoice of a delivery note belongs to the note's order.
+        _ if before.delivery_order_id.is_some() => before.sales_order_id.clone(),
         Some(Value::Null) => None,
         Some(Value::String(value)) => Some(value.clone()),
         _ => before.sales_order_id.clone(),
@@ -791,9 +805,6 @@ pub(crate) fn update_invoice(
         ));
     }
     if sales_order_id != before.sales_order_id {
-        if let Some(old_order) = &before.sales_order_id {
-            release_sales_order(&transaction, old_order, &invoice_id, now)?;
-        }
         if let Some(new_order) = &sales_order_id {
             consume_sales_order(&transaction, new_order, &customer_id, &currency_code, now)?;
         }
@@ -855,6 +866,12 @@ pub(crate) fn update_invoice(
             require_sellable_item(&transaction, &line.item_id)?;
         }
     }
+    if let Some(order_id) = sales_order_id
+        .as_ref()
+        .filter(|_| before.delivery_order_id.is_none())
+    {
+        assert_deliveries_allow(&transaction, order_id, &lines)?;
+    }
     let prices_include_tax = payload
         .get("pricesIncludeTax")
         .and_then(Value::as_bool)
@@ -890,7 +907,9 @@ pub(crate) fn update_invoice(
         &[
             SqlValue::Text(customer_id),
             SqlValue::Text(currency_code.clone()),
-            sales_order_id.map_or(SqlValue::Null, SqlValue::Text),
+            sales_order_id
+                .clone()
+                .map_or(SqlValue::Null, SqlValue::Text),
             SqlValue::Text(fx_rate_locked),
             fx_rate_locked_at.map_or(SqlValue::Null, SqlValue::Integer),
             SqlValue::Text(money_str(&totals.subtotal)),
@@ -919,6 +938,16 @@ pub(crate) fn update_invoice(
         &doc_lines,
         &totals,
     )?;
+    if sales_order_id != before.sales_order_id {
+        if let Some(old_order) = &before.sales_order_id {
+            order_progress::sync(&transaction, &SALES, old_order, now)?;
+        }
+    }
+    if let Some(order_id) = &sales_order_id {
+        if order_progress::has_notes(&transaction, &SALES, order_id)? {
+            order_progress::sync(&transaction, &SALES, order_id, now)?;
+        }
+    }
     transaction.commit()?;
 
     let after_row = read_invoice_row(conn, &invoice_id)?
@@ -980,13 +1009,13 @@ pub(crate) fn delete_invoice(
     )?;
     stock_lots::clear_document_lots(&transaction, "sales_invoice", invoice_id)
         .map_err(|error| stock_error(InvError::from_stock_lot(error)))?;
+    release_delivery(&transaction, invoice_id, now)?;
     if let Some(order_id) = &before.sales_order_id {
-        release_sales_order(&transaction, order_id, invoice_id, now)?;
+        order_progress::sync(&transaction, &SALES, order_id, now)?;
     }
     if let Some(quote_id) = &before.sales_quote_id {
         release_quote(&transaction, quote_id, invoice_id, now)?;
     }
-    release_delivery(&transaction, invoice_id, now)?;
     transaction.execute(
         "UPDATE sales_invoices SET delivery_order_id = NULL WHERE id = ?",
         params![invoice_id],
@@ -1015,7 +1044,7 @@ pub(super) fn issued_cost_by_item(
     conn: &Connection,
     invoice_id: &str,
 ) -> SalesResult<Vec<(String, Decimal, Decimal, String)>> {
-    let delivery = delivery_of(conn, invoice_id)?;
+    let delivery = read_invoice_row(conn, invoice_id)?.and_then(|row| row.delivery_order_id);
     let mut refs = vec![("sales_invoice", invoice_id)];
     if let Some(delivery_order_id) = delivery.as_deref() {
         refs.push(("delivery_order", delivery_order_id));
@@ -1075,7 +1104,7 @@ pub(crate) fn post_invoice_in_tx(
     }
     let warehouse = default_warehouse(transaction, now)?;
     let doc_ts = before.issued_at_utc.unwrap_or(now);
-    let delivery = delivery_of(transaction, invoice_id)?;
+    let delivery = before.delivery_order_id.clone();
     accounting::assert_period_open(transaction, doc_ts)?;
     let mut cogs = Decimal::ZERO;
     if let Some(delivery_order_id) = &delivery {
@@ -1339,7 +1368,7 @@ pub(crate) fn void_invoice(
     let reverse_ts = system_entry_ts(conn, "sales_invoice", invoice_id)?
         .or(before.issued_at_utc)
         .unwrap_or(now);
-    let from_delivery = delivery_of(conn, invoice_id)?.is_some();
+    let from_delivery = before.delivery_order_id.is_some();
     let original_movements: Vec<(String, String, String, String, String)> = if from_delivery {
         Vec::new()
     } else {
@@ -1419,6 +1448,11 @@ pub(crate) fn void_invoice(
         "sales_invoice",
         invoice_id,
     )?;
+    if let Some(order_id) = &before.sales_order_id {
+        if order_progress::has_notes(&transaction, &SALES, order_id)? {
+            order_progress::sync(&transaction, &SALES, order_id, now)?;
+        }
+    }
     transaction.commit()?;
 
     let after_row = read_invoice_row(conn, invoice_id)?
@@ -1870,7 +1904,7 @@ pub(crate) fn list_invoices(
     params.push(SqlValue::Integer(offset));
     let mut statement = conn.prepare(&format!(
         "SELECT {INVOICE_SELECT} FROM {INVOICE_FROM} WHERE {where_clause} \
-         ORDER BY d.created_at DESC LIMIT ? OFFSET ?"
+         ORDER BY d.created_at DESC, d.rowid ASC LIMIT ? OFFSET ?"
     ))?;
     let rows = statement
         .query_map(params_from_iter(params.iter()), read_invoice_row_inner)?

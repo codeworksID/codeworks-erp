@@ -123,14 +123,14 @@ fn switch(
         return Err(Failure::Unavailable(id));
     }
     let home_admin = role_in(&core.conn, HOME_COMPANY_ID, &caller.user_id)? == Some("admin");
-    let token_hash = core
-        .sessions
-        .enter_company(sender.id, id, role, home_admin)
-        .ok_or(Failure::Unavailable(id))?;
+    // The database first: when that fails, the window stays where it was.
     core.conn.execute(
         "UPDATE sessions SET company_id = ? WHERE token_hash = ?",
-        params![id, token_hash],
+        params![id, caller.token_hash],
     )?;
+    core.sessions
+        .enter_company(sender.id, id, role, home_admin)
+        .ok_or(Failure::Unavailable(id))?;
     Ok(json!({ "ok": true, "company": item }))
 }
 
@@ -300,4 +300,66 @@ pub(crate) fn handle(core: &mut Core, sender: &Sender, channel: &str, payload: &
             _ => Ok(guard::handler_not_implemented(channel)),
         })
         .unwrap_or_else(Value::from)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::PathBuf;
+
+    use super::*;
+    use crate::{ArgonParams, CoreConfig};
+
+    #[test]
+    fn a_switch_that_cannot_be_saved_leaves_the_window_where_it_was() {
+        let mut core = Core::open(CoreConfig {
+            db_path: ":memory:".to_string(),
+            migrations_dir: PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../drizzle"),
+            pepper: "test-pepper".to_string(),
+            argon: ArgonParams {
+                memory_cost: 1024,
+                time_cost: 2,
+                parallelism: 1,
+            },
+            app_version: "0.1.0".to_string(),
+            system_language: "en-US".to_string(),
+            backups_dir: None,
+            suppress_welcome: true,
+        })
+        .expect("open core");
+        let user = core
+            .seed_user("boss", "boss-pass-1", "admin")
+            .expect("user");
+        ensure_home_company(&core.conn, 1).expect("home");
+        core.create_company_file(2).expect("file");
+        core.conn
+            .execute_batch(&format!(
+                "INSERT INTO companies (id, name, created_at) VALUES (2, 'Beta', 1);
+                 INSERT INTO company_users VALUES (2, '{user}', 'admin', 1);
+                 INSERT INTO sessions (id, user_id, token_hash, created_at, expires_at)
+                   VALUES ('s', '{user}', '{}', 1, 9999999999);
+                 CREATE TRIGGER full BEFORE UPDATE ON sessions
+                   BEGIN SELECT RAISE(ABORT, 'database or disk is full'); END;",
+                crate::session::hash_token("token")
+            ))
+            .expect("rows");
+        let sender = Sender {
+            id: 1,
+            trusted: true,
+            subframe: false,
+        };
+        let role = "admin".to_string();
+        core.sessions
+            .bind(1, user, "boss".to_string(), role, "token", 9_999_999_999);
+
+        let payload = json!({ "companyId": 2 });
+        let refused = core.invoke(&sender, "companies:switch", payload.clone());
+        assert_eq!(refused["ok"], json!(false));
+        let company = |core: &mut Core| core.sessions.actor(1, 2).expect("session").company_id;
+        assert_eq!(company(&mut core), 1);
+
+        core.conn.execute_batch("DROP TRIGGER full").expect("room");
+        let done = core.invoke(&sender, "companies:switch", payload);
+        assert_eq!(done["ok"], json!(true), "{done}");
+        assert_eq!(company(&mut core), 2);
+    }
 }

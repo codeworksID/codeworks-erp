@@ -63,6 +63,10 @@ You need one file. There is nothing else to download, and no need to copy the so
 4. Follow [Your first day](docs/onboarding/en.md#your-first-day): buy some stock, sell it,
    get paid and see the profit.
 
+The app needs Microsoft Edge WebView2. Windows 11 includes it, and the installer downloads
+it if it is missing. Coming from 0.1.0? The new version copies your data on its first
+start; see [Install and first run](docs/first-run.md#coming-from-version-010).
+
 The user guide explains every page, in nine languages:
 [English](docs/onboarding/en.md) ·
 [Bahasa Indonesia](docs/onboarding/id.md) ·
@@ -78,7 +82,8 @@ The user guide explains every page, in nine languages:
 
 Everything is stored in a database file on your PC. There is no server and no cloud. The
 app backs itself up every night and can keep an encrypted copy in a folder you choose, such
-as Google Drive or OneDrive. The database on your PC is not encrypted by default; see
+as Google Drive or OneDrive. The database on your PC is not encrypted. To protect it,
+turn on Windows device encryption or BitLocker; see
 [encryption at rest](docs/security/encryption-at-rest.md) and the
 [security overview](docs/security/overview.md).
 
@@ -103,13 +108,12 @@ One PC holds the data. There is no shared server and no sync between PCs.
 <details>
 <summary><b>For developers</b></summary>
 
-The app you install is Electron with a React interface and a local SQLite database. A second
-backend in Rust, for a future Tauri version, handles 415 of the 415 channel calls and is
-tested against the first one. [CONTRIBUTING.md](CONTRIBUTING.md) has the details.
+The app is built with Tauri 2: a React interface, a backend in Rust and a local SQLite
+database. The Rust core handles 418 of the 418 channel calls the interface can make.
 
 - [Contributing: setup, commands and stack](CONTRIBUTING.md)
+- [Architecture](docs/architecture.md) and [adding a module](docs/migrations/add-module.md)
 - [Changelog](CHANGELOG.md)
-- [Migration guides](docs/migrations/)
 - [Code signing](docs/signing.md) and [release runbook](docs/release-runbook.md)
 
 </details>

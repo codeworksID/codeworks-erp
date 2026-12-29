@@ -89,6 +89,8 @@ function totals(lines: CartLine[], rate: TaxRate) {
   return { subtotal, tax, total: subtotal.plus(tax) }
 }
 
+const findItems = (query: string) => window.api.call('pos:findItems', { query })
+
 export function PosPage() {
   const t = useT()
   const f = useFormatters()
@@ -180,7 +182,16 @@ export function PosPage() {
   async function search(scan: boolean) {
     const q = query.trim()
     if (!q) return
-    const res = await window.api.call('pos:findItems', { query: q })
+    // Selected at once, so the next scan replaces this code, found or not.
+    scanRef.current?.focus()
+    scanRef.current?.select()
+    let res: Awaited<ReturnType<typeof findItems>>
+    try {
+      res = await findItems(q)
+    } catch (err) {
+      fail(plainError(err))
+      return
+    }
     if (!res.ok) {
       fail(plainError(res))
       return
@@ -331,6 +342,8 @@ export function PosPage() {
                   <div className="mt-1 flex flex-wrap items-center gap-2">
                     <MoneyInput
                       value={l.price}
+                      currency="base"
+                      hideCurrency
                       onChange={(v) =>
                         setCart((c) => c.map((x, j) => (j === i ? { ...x, price: v || '0' } : x)))
                       }
@@ -828,7 +841,7 @@ function CloseShiftDialog(props: {
       open={props.open}
       onOpenChange={(o) => !o && (result ? props.onClosed() : props.onClose())}
     >
-      <DialogContent className="sm:max-w-md">
+      <DialogContent formKey={result?.id ?? ''} className="sm:max-w-md">
         <DialogHeader>
           <DialogTitle>{t('pos.closeShift')}</DialogTitle>
           <DialogDescription>

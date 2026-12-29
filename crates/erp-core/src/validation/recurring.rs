@@ -81,7 +81,7 @@ fn line(object: &Map<String, Value>) -> Result<(), String> {
     } else if object.get("taxRate").is_some() {
         return Err("taxRate: not a string".to_string());
     }
-    Ok(())
+    optional_string_len(object, "taxCodeId", 1, None)
 }
 
 fn lines(object: &Map<String, Value>) -> Result<(), String> {
@@ -104,6 +104,7 @@ fn optional_lines(object: &Map<String, Value>) -> Result<(), String> {
 }
 
 fn template(object: &Map<String, Value>, partial: bool) -> Result<(), String> {
+    optional_bool(object, "pricesIncludeTax")?;
     if partial {
         optional_string_len(object, "customerId", 1, None)?;
         optional_string_len(object, "currencyCode", 1, None)?;

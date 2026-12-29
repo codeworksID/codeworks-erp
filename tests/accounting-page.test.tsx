@@ -13,11 +13,11 @@
 import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { ErpApi } from '../src/preload'
 import { ToastRoot } from '../src/renderer/components/ui/toast'
 import { LocaleProvider } from '../src/renderer/i18n/LocaleProvider'
 import { AccountingPage } from '../src/renderer/pages/accounting/AccountingPage'
 import { RouteProvider, useRoute } from '../src/renderer/router'
+import type { ErpApi } from '../src/shared/erp-api'
 
 interface FakeApiOverrides {
   listAccounts?: ReturnType<typeof vi.fn>
@@ -604,5 +604,43 @@ describe('AccountingPage — trial balance comes from main', () => {
         (api as unknown as { getTrialBalance: ReturnType<typeof vi.fn> }).getTrialBalance
       ).toHaveBeenCalled()
     )
+  })
+
+  describe('a long journal', () => {
+    const DAY = 86_400
+    const NOW = Math.floor(new Date(2027, 5, 30, 12).getTime() / 1000)
+    /** 2,600 entries, one a day, newest first. */
+    const TOTAL = 2600
+    const api = () => {
+      const listJournalEntries = vi.fn(async ({ limit, offset }: Record<string, number>) => ({
+        ok: true as const,
+        entries: Array.from({ length: Math.min(limit ?? 0, TOTAL - (offset ?? 0)) }, (_, i) => ({
+          id: `je-${(offset ?? 0) + i}`,
+          tsUtc: NOW - ((offset ?? 0) + i) * DAY,
+          memo: 'm',
+          refType: null,
+          refId: null,
+          postedByUserId: null,
+          createdAt: 1,
+          lines: [],
+        })),
+      }))
+      return { listJournalEntries, api: buildFakeApi({ listJournalEntries }) }
+    }
+
+    it('opens with the newest 1,000, says so, and loads the rest on request', async () => {
+      const fake = api()
+      mount({ api: fake.api, locale: 'en' })
+      await userEvent.click(await screen.findByTestId('accounting-tab-journal'))
+      expect(await screen.findByTestId('accounting-journal-older')).toHaveTextContent(
+        /Only the newest 1,?000 entries are loaded/
+      )
+      expect(fake.listJournalEntries).toHaveBeenCalledTimes(2)
+      expect(screen.getByTestId('accounting-subtitle')).toHaveTextContent('newest 1000')
+      await userEvent.click(screen.getByTestId('accounting-journal-load-all'))
+      await waitFor(() => expect(screen.queryByTestId('accounting-journal-older')).toBeNull())
+      expect(fake.listJournalEntries).toHaveBeenCalledTimes(6)
+      expect(screen.getByTestId('accounting-subtitle')).toHaveTextContent('2,600')
+    })
   })
 })

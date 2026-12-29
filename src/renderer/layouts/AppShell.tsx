@@ -42,6 +42,8 @@ import {
 } from '@renderer/router'
 import { CompaniesProvider, useCompanies } from '@renderer/state/Companies'
 import { useModules } from '@renderer/state/Modules'
+import { useRestoreNotice } from '@renderer/state/restoreNotice'
+import { askToLeave } from '@renderer/state/unsaved'
 import {
   ArrowLeft,
   ChevronDown,
@@ -188,7 +190,7 @@ function UpdateBanner() {
   if (status?.state !== 'ready' || status.version === null) return null
 
   async function onInstall() {
-    if (installing) return
+    if (installing || !(await askToLeave())) return
     setInstalling(true)
     try {
       await window.api.call('updates:install', {})
@@ -217,12 +219,17 @@ function UpdateBanner() {
   )
 }
 
+/** Unsaved work is asked about before `action` ends the screen. */
+async function leaveThen(action: () => void) {
+  if (await askToLeave()) action()
+}
+
 export function AppShell({ user, onLogout, initialRoute }: AppShellProps) {
   return (
     <RouteProvider {...(initialRoute !== undefined ? { initialRoute } : {})}>
       <CompaniesProvider>
         <HelpProvider>
-          <Shell user={user} onLogout={onLogout} />
+          <Shell user={user} onLogout={() => void leaveThen(onLogout)} />
           <WelcomeGate />
         </HelpProvider>
       </CompaniesProvider>
@@ -236,8 +243,17 @@ function Shell({ user, onLogout }: { user: ShellUser; onLogout: () => void }) {
   usePrintOpenedNotice()
   const t = useT()
   const { back } = useRoute()
+  useRestoreNotice(isAdmin)
   const [commandOpen, setCommandOpen] = useState(false)
   const [collapsed, toggleCollapsed] = useSidebarCollapsed()
+  // Messages sit beside the menu (`ToastViewport`).
+  useEffect(() => {
+    const { style } = document.documentElement
+    style.setProperty('--sidebar-width', collapsed ? SIDEBAR_COLLAPSED_WIDTH : SIDEBAR_WIDTH)
+    return () => {
+      style.removeProperty('--sidebar-width')
+    }
+  }, [collapsed])
   const [isDark, setIsDark] = useState<boolean>(() => {
     if (typeof window === 'undefined') return false
     const saved = readStorage('erp.theme')
@@ -323,7 +339,7 @@ function Sidebar({
   onToggle: () => void
 }) {
   const t = useT()
-  const { route, navigate } = useRoute()
+  const { route, navigateFromMenu } = useRoute()
   const activeKey = getNavRouteKey(route)
   // One-person installs don't need a Users menu; it stays reachable from
   // Settings and comes back once a second account exists.
@@ -333,7 +349,7 @@ function Sidebar({
   const shown = (module: string) => isEnabled(module)
   const [folded, toggleFolded] = useFoldedSections()
   // Sidebar entries are always param-less routes.
-  const go = (key: RouteKey) => navigate(key as ParamlessRouteKey)
+  const go = (key: RouteKey) => navigateFromMenu(key as ParamlessRouteKey)
 
   return (
     <aside
@@ -368,7 +384,9 @@ function Sidebar({
 
       {/* Nav items list */}
       <nav
-        className={cn('flex-1 overflow-y-auto', collapsed ? 'p-2' : 'p-2.5')}
+        // `relative` keeps the visually hidden titles inside the scroll area;
+        // without it they make the whole shell taller than the window.
+        className={cn('relative flex-1 overflow-y-auto', collapsed ? 'p-2' : 'p-2.5')}
         data-testid="app-shell-nav"
       >
         {SIDEBAR.map((section, index) => {

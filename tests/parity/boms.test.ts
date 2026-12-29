@@ -1,7 +1,7 @@
 /**
  * Parity — bills of materials (plan manufacturing).
  *
- * Covered, on both backends:
+ * Covered:
  *   - boms:create / get / list / update / delete, exact shapes, 4-dp
  *     decimals, the `made` flag of a line, audit rows;
  *   - refusals: unknown or service item, a second BOM for an item, unknown,
@@ -12,7 +12,7 @@
  *     their labour and overhead), an inactive BOM;
  *   - payload validation, the sign-in gate on all 16 channels, staff access.
  */
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { STAFF_WINDOW, signInBoth } from './fixtures'
 import { BACKENDS, type Envelope, T0 } from './harness'
 import {
@@ -30,8 +30,6 @@ import {
 } from './mfg-kit'
 import { insertItemRow } from './sales-kit'
 import { err, GUEST_WINDOW, P2, PLAIN, SVC, unauthenticated, WH, WH2 } from './stock-kit'
-
-vi.mock('electron', async () => (await import('./electron-mock')).electronMock)
 
 describe.each(BACKENDS)('bills of materials ($name backend)', (backend) => {
   beforeEach(async () => {

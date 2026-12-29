@@ -2,7 +2,7 @@
  * Parity — document numbering (sequences:list / peek / update) and
  * currency rates (fx:listRates / quote / setRate / refresh).
  *
- * Runs against the TypeScript backend (oracle) and the Rust port.
+ * Runs against the Rust core.
  *
  * The clock is frozen at T0 = 2027-01-15 08:00 UTC, which is 15 January
  * 2027 local time in every time zone from UTC-8 to UTC+15, so the
@@ -20,11 +20,9 @@
  *   - fx:quote direct / inverse / newest-wins / future rows ignored / IDR;
  *   - fx:listRates ordering and limit; fx:refresh fails with no provider.
  */
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { ADMIN_WINDOW, insertCustomer, invokeOutcome, STAFF_WINDOW, signInBoth } from './fixtures'
 import { BACKENDS, T0 } from './harness'
-
-vi.mock('electron', async () => (await import('./electron-mock')).electronMock)
 
 const SEQUENCES = [
   {
@@ -503,7 +501,7 @@ describe.each(BACKENDS)('sequences and fx ($name backend)', (backend) => {
       })
       await backend.exec(
         "INSERT INTO fx_rates (id, base_currency, quote_currency, rate, as_of_utc, source) VALUES ('d1', 'USD', 'IDR', '15000.00', 100, 'manual'), ('v1', 'IDR', 'USD', '0.0000625', 500, 'bank'), ('f1', 'USD', 'IDR', '99999', ?, 'future')",
-        [T0 + 10]
+        [T0 + 86_400]
       )
       expect(await backend.invoke('fx:quote', { currency: 'usd' }, STAFF_WINDOW)).toEqual({
         ok: true,

@@ -10,63 +10,17 @@
  *   <root>/drive/...       the "Google Drive" folder for off-site copies
  *   <root>/outside         a folder outside the app data folder
  *
- * The TypeScript backend reads its data folder, dialogs and secure storage
- * from `backupElectronMock` (register it in each test file with
- * `vi.mock('electron', async () => (await import('./backup-env')).backupElectronMock)`).
- * The Rust backend gets the same answers through bridge ops.
+ * The bridge gets its dialogs and secure storage through bridge ops.
  *
- * `boot()` replays the start-up order of src/main/index.ts on the
- * TypeScript side (restore check, pre-migration copy, open + migrate,
- * restore audit) and simply starts the bridge with `dataDir` on the Rust
- * side, where `erp_core::boot::prepare` + `Core::attach_data_dir` do the same.
+ * `boot()` starts the bridge with `dataDir`, where `erp_core::boot::prepare`
+ * and `Core::attach_data_dir` run the start-up order: restore check,
+ * pre-migration copy, open + migrate, restore audit.
  */
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { electronMock } from './electron-mock'
-import { type Backend, bridgeRequest, MIGRATIONS_DIR } from './harness'
-
-// ── Electron stand-in with a movable data folder ──────────────────────────
-
-const SEAL_PREFIX = Buffer.from('TESTSEAL', 'utf8')
-
-export const mockState = {
-  userData: join(tmpdir(), 'erp-parity-ts'),
-  /** Answer of the next folder dialog; null = cancelled. */
-  folder: null as string | null,
-  /** Answer of the next file dialog; null = cancelled. */
-  file: null as string | null,
-  /** Secure storage (DPAPI / safeStorage) available. */
-  sealing: true,
-}
-
-/** Reversible stand-in for safeStorage; the Rust bridge uses the same prefix. */
-export const FAKE_SAFE_STORAGE = {
-  isEncryptionAvailable: () => mockState.sealing,
-  encryptString: (plain: string) => Buffer.concat([SEAL_PREFIX, Buffer.from(plain, 'utf8')]),
-  decryptString: (sealed: Buffer) => {
-    if (!sealed.subarray(0, SEAL_PREFIX.length).equals(SEAL_PREFIX)) {
-      throw new Error('not sealed by this PC')
-    }
-    return sealed.subarray(SEAL_PREFIX.length).toString('utf8')
-  },
-}
-
-export const backupElectronMock = {
-  ...electronMock,
-  app: { ...electronMock.app, getPath: () => mockState.userData },
-  dialog: {
-    showOpenDialog: async (options: { properties?: string[] }) => {
-      const answer = options.properties?.includes('openDirectory')
-        ? mockState.folder
-        : mockState.file
-      return answer === null
-        ? { canceled: true, filePaths: [] }
-        : { canceled: false, filePaths: [answer] }
-    },
-  },
-  safeStorage: FAKE_SAFE_STORAGE,
-}
+import { DatabaseSync } from 'node:sqlite'
+import { type Backend, bridgeRequest } from './harness'
 
 // ── Per-scenario folders ──────────────────────────────────────────────────
 
@@ -119,12 +73,6 @@ export function norm<T>(value: T, env: BackupEnv): T {
 
 // ── Start-up ──────────────────────────────────────────────────────────────
 
-/** Newest migration this app ships (index.ts passes the same thunk). */
-async function latestMigrationMillis(): Promise<number> {
-  const snap = await import('../../src/main/backup/snapshot')
-  return Math.max(0, ...snap.readMigrationJournal(MIGRATIONS_DIR).map((e) => e.when))
-}
-
 /**
  * Start a backend on `env` the way the app starts: a pending restore is
  * applied before the database opens, a safety copy is taken before
@@ -136,50 +84,9 @@ export async function boot(
   options: { sealing?: boolean } = {}
 ): Promise<void> {
   const sealing = options.sealing ?? true
-  if (backend.name === 'rust') {
-    await backend.start({ dbPath: env.dbPath, dataDir: env.dataDir })
-    await bridgeRequest('setSealing', { available: sealing })
-    await bridgeRequest('setDialog', { folder: null, file: null })
-    return
-  }
-
-  mockState.userData = env.dataDir
-  mockState.sealing = sealing
-  mockState.folder = null
-  mockState.file = null
-  const restore = await import('../../src/main/backup/restore')
-  const snap = await import('../../src/main/backup/snapshot')
-  const restoreHandler = await import('../../src/main/ipc/restore-handler')
-
-  const pendingFile = join(env.dataDir, restore.RESTORE_PENDING_FILENAME)
-  const pending = await restore.readRestorePending(pendingFile)
-  if (pending && restoreHandler.isPathInsideBackups(env.backupsDir, pending.snapshotPath)) {
-    const latest = await latestMigrationMillis()
-    await restore.performRestore({
-      snapshotPath: pending.snapshotPath,
-      pendingFile,
-      dbPath: env.dbPath,
-      extractDir: join(env.dataDir, 'restore-extract'),
-      latestMigrationMillis: () => latest,
-    })
-  }
-
-  if (existsSync(env.dbPath)) {
-    const Database = (await import('better-sqlite3')).default
-    const db = new Database(env.dbPath)
-    try {
-      const copy = await snap.backupBeforeMigrations(db, env.dataDir, MIGRATIONS_DIR)
-      if (!copy.ok) throw new Error(`pre-migration backup failed: ${copy.reason}`)
-    } finally {
-      db.close()
-    }
-  }
-
-  await backend.start({ dbPath: env.dbPath })
-  const connection = await import('../../src/main/db/connection')
-  restore.recordPendingRestoreAudit(connection.getDb(), env.dataDir)
-  const offsite = await import('../../src/main/ipc/offsite-handler')
-  offsite.setOffsiteSafeStorage(FAKE_SAFE_STORAGE)
+  await backend.start({ dbPath: env.dbPath, dataDir: env.dataDir })
+  await bridgeRequest('setSealing', { available: sealing })
+  await bridgeRequest('setDialog', { folder: null, file: null })
 }
 
 /** Close the backend (the database file stays). */
@@ -191,66 +98,33 @@ export async function shutDown(backend: Backend): Promise<void> {
 
 /** What the next folder / file dialog returns (null = cancelled). */
 export async function setDialog(
-  backend: Backend,
+  _backend: Backend,
   answers: { folder: string | null; file: string | null }
 ): Promise<void> {
-  if (backend.name === 'rust') {
-    await bridgeRequest('setDialog', answers)
-    return
-  }
-  mockState.folder = answers.folder
-  mockState.file = answers.file
+  await bridgeRequest('setDialog', answers)
 }
 
 /** Turn secure storage on or off for the running backend. */
-export async function setSealing(backend: Backend, available: boolean): Promise<void> {
-  if (backend.name === 'rust') {
-    await bridgeRequest('setSealing', { available })
-    return
-  }
-  mockState.sealing = available
+export async function setSealing(_backend: Backend, available: boolean): Promise<void> {
+  await bridgeRequest('setSealing', { available })
 }
 
-/** Rust only: how many times the core asked the shell to restart. */
+/** How many times the core asked the shell to restart. */
 export async function restartRequests(): Promise<number> {
   return (await bridgeRequest('restartRequests')) as number
 }
 
-/**
- * One nightly run: auto snapshot, off-site copy, then keep the
- * newest 7 auto snapshots. The TypeScript side runs the same three steps
- * as `startBackupScheduler` (src/main/backup/scheduler.ts) with the
- * `afterSnapshot` hook of src/main/index.ts.
- */
+/** One nightly run: auto snapshot, off-site copy, then keep the newest 7 auto snapshots. */
 export async function runScheduledBackup(
-  backend: Backend,
-  env: BackupEnv
+  _backend: Backend,
+  _env: BackupEnv
 ): Promise<{ path: string }> {
-  if (backend.name === 'rust') {
-    return (await bridgeRequest('runScheduledBackup')) as { path: string }
-  }
-  const snap = await import('../../src/main/backup/snapshot')
-  const connection = await import('../../src/main/db/connection')
-  const offsite = await import('../../src/main/ipc/offsite-handler')
-  const meta = await snap.createSnapshot({
-    db: connection.getDb(),
-    destDir: env.backupsDir,
-    kind: 'auto',
-  })
-  await offsite.copyAfterSnapshot(meta.path)
-  await snap.pruneSnapshots({ dir: env.backupsDir, keep: 7, kind: 'auto' })
-  return { path: meta.path }
+  return (await bridgeRequest('runScheduledBackup')) as { path: string }
 }
 
 /** True when the start-up catch-up backup should run (newest older than 24h or none). */
-export async function catchUpDue(backend: Backend, env: BackupEnv): Promise<boolean> {
-  if (backend.name === 'rust') {
-    return (await bridgeRequest('catchUpDue')) as boolean
-  }
-  const snap = await import('../../src/main/backup/snapshot')
-  const scheduler = await import('../../src/main/backup/scheduler')
-  const newest = (await snap.listSnapshots({ dir: env.backupsDir, kind: 'all' }))[0]?.createdAt
-  return newest === undefined || Date.now() - newest > scheduler.CATCH_UP_AFTER_MS
+export async function catchUpDue(_backend: Backend, _env: BackupEnv): Promise<boolean> {
+  return (await bridgeRequest('catchUpDue')) as boolean
 }
 
 // ── Hand-made archives ────────────────────────────────────────────────────
@@ -271,9 +145,8 @@ export async function writeZip(
 
 /** A small SQLite file built with plain SQL (for "not an ERP database" cases). */
 export async function sqliteFile(path: string, sql: string): Promise<Buffer> {
-  const Database = (await import('better-sqlite3')).default
   const { readFileSync } = await import('node:fs')
-  const db = new Database(path)
+  const db = new DatabaseSync(path)
   try {
     db.exec(sql)
   } finally {

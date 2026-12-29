@@ -80,6 +80,8 @@
   "hr.err.ATTENDANCE_NOT_FOUND": "Este registro já foi excluído.",
   "nav.leave": "Licenças",
   "nav.expenses": "Despesas",
+  "payroll.postAsk.title": "Pagar e lançar a folha {period}?",
+  "payroll.postAsk.body": "{amount} será pago de {account}. O lançamento fica com data de {date}, o último dia desse mês.",
   "hr.tab.approvals": "Aprovações",
   "hr.field.year": "Ano",
   "hr.field.status": "Situação",

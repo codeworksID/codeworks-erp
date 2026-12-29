@@ -1,7 +1,7 @@
 /**
  * Parity — budgets (budget:list, get, create, saveLines, delete, vsActual).
  *
- * Runs against the TypeScript backend (oracle) and the Rust port.
+ * Runs against the Rust core.
  *
  * Covered:
  *   - create: trimmed name, case-insensitive clash per year, filled from a
@@ -23,18 +23,10 @@
  * Months are LOCAL time (budget/service.ts:62): fixtures use local
  * wall-clock instants (reports-kit.ts `local`) so they hold in every zone.
  */
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { ADMIN_WINDOW, invokeOutcome, STAFF_WINDOW, signInBoth } from './fixtures'
 import { BACKENDS, type Envelope, T0 } from './harness'
 import { auditRows, dayStart, guard, insertChartAccount, journal, local } from './reports-kit'
-
-vi.mock('electron', async () => {
-  const { electronMock } = await import('./electron-mock')
-  const { tmpdir: tmp } = await import('node:os')
-  const { join: j } = await import('node:path')
-  const dir = j(tmp(), 'erp-parity-ts-budget')
-  return { ...electronMock, app: { ...electronMock.app, getPath: () => dir } }
-})
 
 const NANOID = expect.stringMatching(/^[A-Za-z0-9_-]{21}$/)
 const GUEST_WINDOW = 3

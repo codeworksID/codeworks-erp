@@ -18,6 +18,14 @@ pub(crate) const UI_LOCALES: [&str; 9] = ["en", "id", "es", "pt", "fr", "de", "z
 
 const FILE: &str = "ui-locale.json";
 
+/// The language saved next to the data, if it is one the app speaks.
+pub fn read(data_dir: &std::path::Path) -> Option<&'static str> {
+    let text = fs::read_to_string(data_dir.join(FILE)).ok()?;
+    let saved: Value = serde_json::from_str(&text).ok()?;
+    let locale = saved.get("locale")?.as_str()?;
+    UI_LOCALES.into_iter().find(|known| *known == locale)
+}
+
 pub(crate) fn handle(
     core: &mut Core,
     channel: &str,

@@ -135,6 +135,66 @@ function ControlledMoney({ onValue }: { onValue: (v: string) => void }) {
 }
 
 describe('MoneyInput', () => {
+  function Cost(props: { start: string; currency?: string; onValue: (v: string) => void }) {
+    const [v, setV] = useState(props.start)
+    return (
+      <MoneyInput
+        value={v}
+        onChange={(next) => {
+          setV(next)
+          props.onValue(next)
+        }}
+        currency={props.currency}
+        data-testid="cost"
+      />
+    )
+  }
+
+  it('reads 15.000 as fifteen thousand in rupiah, whatever the language', async () => {
+    // "base" is the company's currency: IDR until a region says otherwise.
+    for (const [locale, currency, want] of [
+      ['en', 'IDR', '15000'],
+      ['en', 'base', '15000'],
+      ['id', 'base', '15000'],
+      ['en', 'USD', '15'],
+    ] as const) {
+      const onValue = vi.fn()
+      const { unmount } = withLocale(
+        <Cost start="" currency={currency} onValue={onValue} />,
+        locale
+      )
+      await userEvent.type(screen.getByTestId('cost'), '15.000')
+      await userEvent.tab()
+      expect(onValue, `${locale} ${currency}`).toHaveBeenLastCalledWith(want)
+      unmount()
+    }
+  })
+
+  it('reads a narrow column in its currency without showing the prefix', async () => {
+    const onValue = vi.fn()
+    withLocale(
+      <MoneyInput value="" onChange={onValue} currency="IDR" hideCurrency data-testid="m" />,
+      'en'
+    )
+    expect(screen.queryByText('Rp')).toBeNull()
+    await userEvent.type(screen.getByTestId('m'), '15.000')
+    expect(onValue).toHaveBeenLastCalledWith('15000')
+  })
+
+  it('leaves a stored value with decimals alone and still lets one be typed', async () => {
+    const onValue = vi.fn()
+    const { unmount } = withLocale(<Cost start="234.567" currency="base" onValue={onValue} />, 'en')
+    await userEvent.click(screen.getByTestId('cost'))
+    await userEvent.tab()
+    expect(onValue).not.toHaveBeenCalled()
+    expect(screen.getByTestId('cost')).toHaveValue('234.567')
+    unmount()
+    withLocale(<Cost start="" currency="base" onValue={onValue} />, 'id')
+    await userEvent.type(screen.getByTestId('cost'), '234,567')
+    await userEvent.tab()
+    expect(onValue).toHaveBeenLastCalledWith('234.567')
+  })
+
   it('formats on blur, raw while focused, emits canonical strings', async () => {
     const user = userEvent.setup()
     const onValue = vi.fn()

@@ -107,7 +107,8 @@ export const en: Dict = {
     button: 'Download for Windows',
     soonTitle: 'Coming soon.',
     soonBody: 'The first public version is not out yet. The download will be on this page.',
-    requirements: 'Windows 10 or 11 (64-bit). No internet needed once installed.',
+    requirements:
+      'Windows 10 or 11 (64-bit) with Microsoft Edge WebView2. The installer adds WebView2 if it is missing. No internet needed once installed.',
     source: 'Want to build it yourself? The source code is on GitHub.',
     stepsTitle: 'Getting started',
     steps: [

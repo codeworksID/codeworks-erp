@@ -24,10 +24,10 @@ import {
   LineItemsEditor,
   linesFromServer,
   linesSignature,
-  linesTotals,
   type Party,
   PartyCombobox,
   toDocumentLinePayload,
+  useDocumentAmounts,
   useTaxCodes,
   validateLines,
 } from '@renderer/components/documents'
@@ -62,6 +62,7 @@ import {
 export interface PoFormInitial {
   supplierId?: string | undefined
   currencyCode?: string | undefined
+  pricesIncludeTax?: boolean | undefined
   lines?: readonly LineDraft[] | undefined
 }
 
@@ -93,7 +94,7 @@ function freshDraft(initial?: PoFormInitial): Draft {
     supplierId: initial?.supplierId ?? '',
     currencyCode,
     issuedAt: todayInput(),
-    pricesIncludeTax: false,
+    pricesIncludeTax: initial?.pricesIncludeTax === true,
     lines,
   }
 }
@@ -204,7 +205,12 @@ export function PoForm({ po, lines: serverLines, initial, onCancel, onSaved }: P
           ? t('purchasing.err.fixFields')
           : null
 
-  const totals = savedTotals ?? linesTotals(draft.lines)
+  const amounts = useDocumentAmounts(draft.lines, {
+    side: 'purchase',
+    currency: draft.currencyCode,
+    pricesIncludeTax: draft.pricesIncludeTax,
+  })
+  const totals = savedTotals ?? amounts
   const currencies = useMemo(() => currencyOptions(draft.currencyCode), [draft.currencyCode])
 
   const setCurrency = (currencyCode: string) =>
@@ -229,26 +235,27 @@ export function PoForm({ po, lines: serverLines, initial, onCancel, onSaved }: P
     if (blockReason || busy || issuedTs === null) return
     setBusy(true)
     try {
-      const lines = toDocumentLinePayload(draft.lines)
+      const lines = toDocumentLinePayload(draft.lines, { keepIds: editing })
       const res = po
         ? await window.api.updatePurchaseOrder({
             id: po.id,
             supplierId: draft.supplierId,
             currencyCode: draft.currencyCode,
-            ...(draft.issuedAt ? { issuedAtUtc: issuedTs } : {}),
-            ...(draft.pricesIncludeTax ? { pricesIncludeTax: true } : {}),
+            // Only a draft may still change its date.
+            ...(po.status === 'draft' ? { issuedAtUtc: issuedTs } : {}),
+            pricesIncludeTax: draft.pricesIncludeTax,
             lines,
           })
         : await window.api.createPurchaseOrder({
             supplierId: draft.supplierId,
             currencyCode: draft.currencyCode,
             issuedAtUtc: issuedTs,
-            ...(draft.pricesIncludeTax ? { pricesIncludeTax: true } : {}),
+            pricesIncludeTax: draft.pricesIncludeTax,
             lines,
           })
       if (!res.ok) {
         toast?.({
-          title: t('error.generic'),
+          title: t('purchasing.form.saveFailed'),
           description: purchasingErrorMessage(t, res),
           variant: 'destructive',
         })
@@ -275,7 +282,11 @@ export function PoForm({ po, lines: serverLines, initial, onCancel, onSaved }: P
       }
       onSaved(res.purchaseOrder, { andNew: andNew && !po })
     } catch (err) {
-      toast?.({ title: t('error.generic'), description: errorText(err), variant: 'destructive' })
+      toast?.({
+        title: t('purchasing.form.saveFailed'),
+        description: errorText(err),
+        variant: 'destructive',
+      })
     } finally {
       setBusy(false)
     }
@@ -335,6 +346,7 @@ export function PoForm({ po, lines: serverLines, initial, onCancel, onSaved }: P
               <Input
                 type="date"
                 value={draft.issuedAt}
+                disabled={po ? po.status !== 'draft' : false}
                 onChange={(e) => setDraft((d) => ({ ...d, issuedAt: e.target.value }))}
                 data-testid="purchasing-po-date"
               />
@@ -362,6 +374,7 @@ export function PoForm({ po, lines: serverLines, initial, onCancel, onSaved }: P
               onItemCreated={(it) => setItems((prev) => [...prev, it])}
               side="purchase"
               currency={draft.currencyCode}
+              pricesIncludeTax={draft.pricesIncludeTax}
               defaultTaxRate={defaultTaxRate(draft.currencyCode)}
               showDescription
               errors={lineErrors}

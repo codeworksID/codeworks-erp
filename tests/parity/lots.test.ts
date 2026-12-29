@@ -2,7 +2,7 @@
  * Parity — batch / lot / serial tracking on items and on the immediate
  * stock channels (plan stock-tracking).
  *
- * Covered, on both backends:
+ * Covered:
  *   - lots:getItemSettings / lots:setItemSettings: defaults, round trip,
  *     refusals (unknown item, service item, unknown supplier, tracking
  *     change while stock is on hand) and payload validation;
@@ -17,7 +17,7 @@
  *   - notifications:list expiredLots / expiringLots, right after lowStock;
  *   - payload validation and the sign-in gate on all 20 new channels.
  */
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { ADMIN_WINDOW, STAFF_WINDOW, signInBoth } from './fixtures'
 import { BACKENDS, type Envelope, T0 } from './harness'
 import {
@@ -44,8 +44,6 @@ import {
   WH,
   WH2,
 } from './stock-kit'
-
-vi.mock('electron', async () => (await import('./electron-mock')).electronMock)
 
 /** A0 expired, A2 expiring in 10 days, A1 fine, A3 without expiry. */
 const BATCH = [

@@ -135,7 +135,9 @@ export function StockDialog({
     if (open) void loadLevel()
   }, [open, loadLevel])
 
+  const [saves, setSaves] = useState(0)
   const afterChange = async () => {
+    setSaves((n) => n + 1)
     await Promise.all([loadLevel(), loadMovements()])
     onChanged?.()
   }
@@ -205,6 +207,7 @@ export function StockDialog({
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
+        formKey={saves}
         className="sm:max-w-2xl max-h-[90vh] overflow-y-auto"
         data-testid="inventory-stock-dialog"
       >
@@ -381,7 +384,7 @@ export function StockDialog({
                   movements.map((m) => (
                     <tr key={m.id} className="border-b last:border-0">
                       <td className="px-3 py-1.5 text-xs whitespace-nowrap text-muted-foreground">
-                        {f.dateTime(m.tsUtc)}
+                        {f.date(m.tsUtc)}
                       </td>
                       <td className="px-3 py-1.5 text-xs">{movementTypeLabel(t, m.refType)}</td>
                       <td className="px-3 py-1.5 text-right tabular-nums text-emerald-700 dark:text-emerald-400">

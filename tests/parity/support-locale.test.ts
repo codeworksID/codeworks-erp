@@ -1,19 +1,11 @@
 /**
  * Parity — app:setUiLocale (public) and support:generateBundle (admin).
  *
- * Runs against the TypeScript backend (oracle) and the Rust port.
+ * Runs against the Rust core.
  *
  * Both channels write into the app data folder: `ui-locale.json` and
  * `support/support-YYYYMMDD-HHMMSS.zip` (local time of the frozen clock).
- * Each backend gets its own data folder (the TypeScript one from this
- * file's electron mock), so it never shares `TS_USER_DATA` with another
- * file when the files run in parallel.
- *
- * The bundle is read back with yauzl. Its log files come from
- * `<appData>/logs/main.log[.N]` (bundle.ts `listLogFiles`), inside the app
- * data folder, so the scenarios plant the logs themselves and both
- * backends see exactly the same ones (the TypeScript harness never
- * configures electron-log; the Rust bridge must not write there either).
+ * The app data folder is this file's own.
  *
  * Covered:
  *   - setUiLocale: exact bytes, overwrite, works signed out, validation,
@@ -25,26 +17,16 @@
 import { mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { readZip } from './backup-env'
 import { ADMIN_WINDOW, STAFF_WINDOW, signInBoth } from './fixtures'
-import { BACKENDS, type Backend, T0 } from './harness'
+import { BACKENDS, T0 } from './harness'
 
-vi.mock('electron', async () => {
-  const { electronMock } = await import('./electron-mock')
-  const { tmpdir: tmp } = await import('node:os')
-  const { join: j } = await import('node:path')
-  const dir = j(tmp(), 'erp-parity-ts-support')
-  return { ...electronMock, app: { ...electronMock.app, getPath: () => dir } }
-})
+const DATA_DIR = join(tmpdir(), 'erp-parity-rust-support')
 
-/** Must match the electron mock above. */
-const TS_DIR = join(tmpdir(), 'erp-parity-ts-support')
-const RUST_DIR = join(tmpdir(), 'erp-parity-rust-support')
-
-/** A fresh, empty app data folder for `backend`. */
-function resetAppDataDir(backend: Backend): string {
-  const dir = backend.name === 'ts' ? TS_DIR : RUST_DIR
+/** A fresh, empty app data folder. */
+function resetAppDataDir(): string {
+  const dir = DATA_DIR
   rmSync(dir, { recursive: true, force: true })
   mkdirSync(dir, { recursive: true })
   return dir
@@ -61,7 +43,7 @@ describe.each(BACKENDS)('support bundle and UI locale ($name backend)', (backend
   let dir = ''
 
   beforeEach(async () => {
-    dir = resetAppDataDir(backend)
+    dir = resetAppDataDir()
     await backend.start({ dataDir: dir })
     await backend.setNow(T0)
   })

@@ -91,6 +91,7 @@ const MEMO_PATTERNS: readonly RegExp[] = [
   /^(?:void )?debit note (.+)$/i,
   /^payment for (?:invoice|bill) (.+)$/i,
   /^stock (?:adjustment|opname) (.+)$/i,
+  /^(?:penyesuaian stok|stok opname) (.+)$/i,
 ]
 
 /** Document number embedded in a system memo, or null for free-text memos. */

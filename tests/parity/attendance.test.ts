@@ -2,7 +2,7 @@
  * Parity — user ↔ employee links, clock in/out, attendance corrections,
  * machine punch import and the monthly report (plan crm-attendance).
  *
- * Covered, on both backends:
+ * Covered:
  *   - hr:me (linked active employee or null), hr:listEmployeeLinks,
  *     hr:setEmployeeUser (link, relink, unlink, refusals);
  *   - attendance:clockIn / clockOut: once each per region-local day
@@ -17,7 +17,7 @@
  *   - attendance:monthlyReport;
  *   - the sign-in and admin gates, payload validation.
  */
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { BACKENDS, type Envelope, T0 } from './harness'
 import {
   ADMIN_WINDOW,
@@ -46,8 +46,6 @@ import {
   type Users,
   unauthenticated,
 } from './hr-kit'
-
-vi.mock('electron', async () => (await import('./electron-mock')).electronMock)
 
 const ID = expect.stringMatching(NANOID)
 

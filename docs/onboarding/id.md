@@ -13,7 +13,7 @@ Contohnya memakai Kopi Senja, distributor kopi di Indonesia. Usaha ini membeli 2
 
 ## Pasang aplikasi dan siapkan perusahaan Anda
 
-Jalankan file pemasang, `CodeWorks-ERP-0.1.0-x64.exe`, lalu ikuti langkah-langkahnya. Setelah itu, buka CodeWorks ERP dari menu Start. Saat pertama kali dibuka, aplikasi menanyakan empat hal:
+Jalankan file pemasang, lalu ikuti langkah-langkahnya. Setelah itu, buka CodeWorks ERP dari menu Start. Saat pertama kali dibuka, aplikasi menanyakan empat hal:
 
 1. **Bahasa.** Pilih salah satu dari sembilan bahasa, lalu klik **Lanjut**. Panduan ini memakai Bahasa Indonesia.
 2. **Akun Anda.** Tentukan nama pengguna dan kata sandi minimal 8 karakter, lalu klik **Buat akun**. Ini adalah akun administrator.
@@ -23,7 +23,7 @@ Jalankan file pemasang, `CodeWorks-ERP-0.1.0-x64.exe`, lalu ikuti langkah-langka
 Jendela berjudul **Pembukuan Anda sudah siap** akan muncul. Klik **Nanti saja** untuk mengikuti panduan ini, atau ikuti dulu tur satu menitnya.
 
 > [!WARNING]
-> Simpan kata sandi Anda di tempat aman. Aplikasi ini tidak punya email “lupa kata sandi”, karena akun Anda hanya ada di PC Anda.
+> Setelah itu, aplikasi menampilkan **kode pemulihan** Anda, satu kali saja. Catat dan simpan terpisah dari komputer ini: kode ini dipakai untuk membuat kata sandi baru jika Anda lupa. Tidak ada email untuk mengatur ulang, karena akun Anda hanya ada di PC Anda.
 
 ## Kenali tampilannya
 
@@ -36,7 +36,7 @@ Anda mulai di **Dasbor**, yang menampilkan penjualan, laba, dan piutang pelangga
 | Operasional | Manufaktur, Proyek, Konstruksi | Memproduksi barang dan mengerjakan proyek pelanggan |
 | Keuangan | Akuntansi, Rekonsiliasi bank, Aset tetap, Laporan | Melihat laba, kas, dan pajak |
 | Karyawan | Absensi, Cuti, Klaim biaya, Penggajian | Mencatat waktu kerja dan membayar karyawan |
-| Sistem | Pengaturan, Profil Perusahaan, Pencadangan, Log Audit, Item Terhapus | Mengurus aplikasi dan data Anda |
+| Sistem | Pengaturan, Profil Perusahaan, Pencadangan, Log Audit, Sampah | Mengurus aplikasi dan data Anda |
 
 Yang tampil hanya modul yang Anda pilih saat penyiapan. Administrator bisa menyalakan modul lainnya di **Pengaturan > Modul**. Mematikan modul tidak menghapus data apa pun.
 
@@ -316,9 +316,9 @@ Salinan itu ada di PC yang sama, jadi tidak menolong kalau PC-nya rusak atau dic
 > [!WARNING]
 > Catat kata sandi pemulihan untuk salinan terenkripsi itu. Anda memerlukannya untuk memulihkan data di PC baru. Pemulihan menimpa semua yang dimasukkan sejak cadangan itu dibuat.
 
-### Log Audit dan Item Terhapus
+### Log Audit dan Sampah
 
-**Log Audit** menunjukkan siapa yang membuat, mengubah, atau menghapus sesuatu, dan kapan. Tidak ada yang bisa mengubahnya. Di **Item Terhapus**, administrator bisa mengembalikan barang, pelanggan, pemasok, dan draf yang sudah dihapus.
+**Log Audit** menunjukkan siapa yang membuat, mengubah, atau menghapus sesuatu, dan kapan. Tidak ada yang bisa mengubahnya. Di **Sampah**, administrator bisa mengembalikan barang, pelanggan, pemasok, dan draf yang sudah dihapus.
 
 ## Masalah yang sering muncul
 
@@ -333,4 +333,4 @@ Tekan **F1** dulu: bantuannya menjelaskan halaman yang sedang Anda buka dan bisa
 | Faktur tidak bisa dibatalkan | Batalkan dulu pembayaran dan nota kreditnya |
 | Tidak bisa menyimpan atau memposting dengan tanggal lama | Bulan itu sudah ditutup. Administrator bisa membukanya kembali di **Akuntansi** |
 | Pengguna lupa kata sandinya | Administrator mengatur ulang kata sandinya di halaman **Pengguna** |
-| Satu-satunya administrator lupa kata sandinya | Alat untuk mengatur ulangnya ada bersama kode sumber aplikasi dan perlu dijalankan orang teknis. Akun administrator kedua mencegah masalah ini |
+| Satu-satunya administrator lupa kata sandinya | Klik **Lupa kata sandi?** di halaman masuk lalu masukkan kode pemulihan. Tanpa kode, hanya administrator lain yang bisa mengatur ulang kata sandinya. Pastikan di halaman **Pengguna** bahwa Anda sudah punya kode |
