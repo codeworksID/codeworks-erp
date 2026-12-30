@@ -23,8 +23,11 @@ const POINTS_PER_MM: f64 = 72.0 / 25.4;
 /// WebKit prints a CSS inch as 0.8 * 96 points. This makes it 72 again. The
 /// scaling factor of the print job would do that too, but it leaves the lines
 /// as short as before. The padding keeps borders at the right edge, which
-/// rounding would cut off.
-const TRUE_SIZE: &str = "<style>html{zoom:0.9375;padding-right:2px}</style>";
+/// rounding would cut off. The space below the last line goes, because WebKit
+/// starts an empty page for it when it does not fit; this style comes last in
+/// the body, so the line before it is the second last.
+const TRUE_SIZE: &str = "<style>html{zoom:0.9375;padding-right:2px}\
+    body,body>:nth-last-child(2){margin-bottom:0!important}</style>";
 
 /// The sheet a document asks for, in points.
 #[derive(Debug, Clone, PartialEq)]
