@@ -588,6 +588,19 @@ fn home_dir() -> Option<PathBuf> {
         .map(PathBuf::from)
 }
 
+/// The folders in `dir`, by name.
+fn cloud_drives(dir: &Path) -> Vec<PathBuf> {
+    let mut found: Vec<PathBuf> = fs::read_dir(dir)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|entry| entry.path())
+        .filter(|path| path.is_dir())
+        .collect();
+    found.sort();
+    found
+}
+
 pub fn suggested_folders() -> Vec<(&'static str, String)> {
     let home = home_dir();
     let mut out = Vec::new();
@@ -601,12 +614,32 @@ pub fn suggested_folders() -> Vec<(&'static str, String)> {
         google.push(home.join("Google Drive").to_string_lossy().into_owned());
         google.push(home.join("My Drive").to_string_lossy().into_owned());
     }
+    // macOS keeps every cloud drive here, as "GoogleDrive-<account>" and so on.
+    let mac_drives = home
+        .as_ref()
+        .filter(|_| cfg!(target_os = "macos"))
+        .map(|home| cloud_drives(&home.join("Library/CloudStorage")))
+        .unwrap_or_default();
+    let mac_drive = |prefix: &str| {
+        let is_it = |path: &&PathBuf| {
+            path.file_name()
+                .is_some_and(|name| name.to_string_lossy().starts_with(prefix))
+        };
+        mac_drives.iter().find(is_it).cloned()
+    };
+    if let Some(drive) = mac_drive("GoogleDrive") {
+        // The drive itself is read-only; files go in "My Drive".
+        for sub in ["My Drive", "Drive Saya"] {
+            google.push(drive.join(sub).to_string_lossy().into_owned());
+        }
+    }
     if let Some(found) = google.into_iter().find(|path| Path::new(path).exists()) {
         out.push(("google", found));
     }
     let onedrive = std::env::var_os("OneDrive")
         .or_else(|| std::env::var_os("OneDriveConsumer"))
-        .or_else(|| std::env::var_os("OneDriveCommercial"));
+        .or_else(|| std::env::var_os("OneDriveCommercial"))
+        .or_else(|| mac_drive("OneDrive").map(PathBuf::into_os_string));
     if let Some(path) = onedrive {
         let path = path.to_string_lossy().into_owned();
         if !path.is_empty() && Path::new(&path).exists() {
@@ -614,7 +647,7 @@ pub fn suggested_folders() -> Vec<(&'static str, String)> {
         }
     }
     if let Some(home) = &home {
-        let dropbox = home.join("Dropbox");
+        let dropbox = mac_drive("Dropbox").unwrap_or_else(|| home.join("Dropbox"));
         if dropbox.exists() {
             out.push(("dropbox", dropbox.to_string_lossy().into_owned()));
         }

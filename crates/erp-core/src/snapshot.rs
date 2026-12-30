@@ -1,7 +1,7 @@
 //! Snapshot archives: naming, stamps, digests and the file helpers shared by
 //! the backup, restore and off-site modules.
 
-use std::fs::{self, File, OpenOptions};
+use std::fs::{self, File};
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
@@ -113,7 +113,7 @@ pub(crate) fn write_durable(path: &Path, content: &[u8]) -> io::Result<()> {
 /// Get a rename onto the disk. The content already is, so this is an extra.
 fn settle(path: &Path) {
     #[cfg(windows)]
-    let file = OpenOptions::new().write(true).open(path);
+    let file = fs::OpenOptions::new().write(true).open(path);
     #[cfg(not(windows))]
     let file = File::open(path.parent().unwrap_or(path));
     let _ = file.and_then(|file| file.sync_all());

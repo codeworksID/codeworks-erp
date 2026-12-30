@@ -4,6 +4,7 @@ import { Badge } from '@renderer/components/ui/badge'
 import { Combobox, type ComboboxOption } from '@renderer/components/ui/combobox'
 import { ConfirmDialog } from '@renderer/components/ui/confirm-dialog'
 import { Input } from '@renderer/components/ui/input'
+import { MonthInput } from '@renderer/components/ui/month-input'
 import {
   Select,
   SelectContent,
@@ -291,12 +292,11 @@ export function MonthField({
 }) {
   const t = useT()
   return (
-    <Field label={t('hr.field.month')} className="w-44">
-      <Input
-        type="month"
+    <Field label={t('hr.field.month')} className="min-w-44">
+      <MonthInput
         value={value}
         // A cleared month has nothing to list; keep the last one.
-        onChange={(e) => e.target.value && onChange(e.target.value)}
+        onValueChange={(month) => month && onChange(month)}
         data-testid={testId}
       />
     </Field>

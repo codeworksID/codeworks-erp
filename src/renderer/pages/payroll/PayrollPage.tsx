@@ -15,6 +15,7 @@ import {
 } from '@renderer/components/ui/dialog'
 import { Input } from '@renderer/components/ui/input'
 import { MoneyInput } from '@renderer/components/ui/money-input'
+import { MonthInput } from '@renderer/components/ui/month-input'
 import {
   Select,
   SelectContent,
@@ -129,10 +130,9 @@ function RunsTab() {
     <div className="flex min-h-0 flex-1 flex-col gap-3">
       <div className="flex flex-wrap items-end gap-2">
         <Field label={t('payroll.period')}>
-          <Input
-            type="month"
+          <MonthInput
             value={period}
-            onChange={(e) => setPeriod(e.target.value)}
+            onValueChange={setPeriod}
             className="w-44"
             data-testid="payroll-period"
           />

@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- **The app can be built for the Mac**, with Apple silicon or Intel, macOS 13.3 or later.
+  Passwords are locked with a key in the macOS keychain.
+
 ## 0.2.0
 
 - **The app is now built on Tauri and Rust** instead of Electron. The screens are

@@ -1,5 +1,5 @@
 # Checks and a test installer for every pull request and push to main.
-# Windows only: that is the one platform the app ships for.
+# The Mac jobs leave out what does not depend on the platform.
 #
 # Nothing is published from here. The installer is kept as a workflow artifact
 # for two weeks; releases are cut by hand, see docs/release-runbook.md.
@@ -80,6 +80,42 @@ jobs:
       - name: Parity tests
         run: npm run test:parity
 
+  checks-mac:
+    name: Checks (macOS)
+    runs-on: macos-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+
+      - name: Install Rust
+        run: rustup toolchain install
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            .
+            src-tauri
+
+      - run: npm ci
+
+      - name: Build the screens
+        run: npm run build:renderer
+
+      - name: Clippy
+        run: |
+          cargo clippy --workspace --all-targets --locked -- -D warnings
+          cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets --locked -- -D warnings
+
+      - name: Rust tests
+        run: |
+          cargo test --workspace --locked
+          cargo test --manifest-path src-tauri/Cargo.toml --locked
+
   installer:
     name: Installer
     runs-on: windows-latest
@@ -109,5 +145,39 @@ jobs:
         with:
           name: installer
           path: release/CodeWorks-ERP-*-x64.exe
+          if-no-files-found: error
+          retention-days: 14
+
+  installer-mac:
+    name: Installer (macOS)
+    runs-on: macos-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+
+      - name: Install Rust for both kinds of Mac
+        run: |
+          rustup toolchain install
+          rustup target add aarch64-apple-darwin x86_64-apple-darwin
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+
+      - run: npm ci
+
+      # No Apple certificate: signed for this build only, not notarized.
+      - name: Build the disk image
+        run: npm run dist
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: installer-mac
+          path: release/CodeWorks-ERP-*-mac.dmg
           if-no-files-found: error
           retention-days: 14

@@ -159,6 +159,9 @@ function useFoldedSections(): [ReadonlySet<string>, (id: string) => void] {
 
 const UPDATE_POLL_MS = 15 * 60 * 1000
 
+/** How the shortcuts are written on this computer. */
+const MOD_KEY = /Mac/.test(navigator.userAgent) ? '⌘' : 'Ctrl+'
+
 /** Admin-only update banner (plan todo 16, design D11). */
 function UpdateBanner() {
   const t = useT()
@@ -488,7 +491,7 @@ function Sidebar({
         <button
           type="button"
           onClick={onToggle}
-          title={`${collapsed ? t('shell.expandSidebar') : t('shell.collapseSidebar')} (Ctrl+B)`}
+          title={`${collapsed ? t('shell.expandSidebar') : t('shell.collapseSidebar')} (${MOD_KEY}B)`}
           aria-label={collapsed ? t('shell.expandSidebar') : t('shell.collapseSidebar')}
           aria-expanded={!collapsed}
           className={cn(
@@ -608,7 +611,7 @@ function Topbar({
           <Search className="size-3.5 text-primary" />
           <span className="sr-only whitespace-nowrap xl:not-sr-only">{t('shell.search')}</span>
           <kbd className="hidden xl:ml-2 xl:inline rounded bg-background px-1.5 py-0.5 text-[0.6875rem] font-mono border border-border/60">
-            Ctrl+K
+            {MOD_KEY}K
           </kbd>
         </button>
 

@@ -3,6 +3,9 @@
 mod host;
 mod log;
 mod mail;
+#[cfg(any(windows, target_os = "macos"))]
+mod pdf;
+mod secure;
 mod window;
 
 use std::panic::{catch_unwind, AssertUnwindSafe};
@@ -16,36 +19,20 @@ use tauri::{AppHandle, Manager};
 
 struct AppState(Mutex<Core>);
 
-/// DPAPI-backed sealer for the install pepper: only Windows can seal.
-struct DpapiSealer;
+/// Locks the install pepper to this user of this computer.
+struct MachineSealer;
 
-impl erp_core::pepper::PepperSealer for DpapiSealer {
+impl erp_core::pepper::PepperSealer for MachineSealer {
     fn available(&self) -> bool {
-        cfg!(windows)
+        secure::AVAILABLE
     }
 
     fn seal(&self, plain: &[u8]) -> Result<Vec<u8>, String> {
-        #[cfg(windows)]
-        {
-            erp_core::host::dpapi_seal(plain).map_err(|error| error.to_string())
-        }
-        #[cfg(not(windows))]
-        {
-            let _ = plain;
-            Err("Secure storage is not available on this PC".to_string())
-        }
+        secure::seal(plain).map_err(|error| error.to_string())
     }
 
     fn unseal(&self, sealed: &[u8]) -> Result<Vec<u8>, String> {
-        #[cfg(windows)]
-        {
-            erp_core::host::dpapi_unseal(sealed).map_err(|error| error.to_string())
-        }
-        #[cfg(not(windows))]
-        {
-            let _ = sealed;
-            Err("Secure storage is not available on this PC".to_string())
-        }
+        secure::unseal(sealed).map_err(|error| error.to_string())
     }
 }
 
@@ -150,11 +137,16 @@ impl Folders {
         Ok(Folders {
             data: app.path().app_data_dir()?,
             profile: None,
-            electron: Some(
-                app.path()
-                    .data_dir()?
-                    .join(electron_import::ELECTRON_DIR_NAME),
-            ),
+            // 0.1.0 was made for Windows only.
+            electron: if cfg!(windows) {
+                Some(
+                    app.path()
+                        .data_dir()?
+                        .join(electron_import::ELECTRON_DIR_NAME),
+                )
+            } else {
+                None
+            },
         })
     }
 }
@@ -222,7 +214,7 @@ fn open_core(
 ) -> Result<Opened, Box<dyn std::error::Error>> {
     let mut moved = None;
     if let Some(old) = electron_dir {
-        moved = electron_import::import_if_needed(old, data_dir, &DpapiSealer)?;
+        moved = electron_import::import_if_needed(old, data_dir, &MachineSealer)?;
     }
     if let Some(report) = &moved {
         log::info("moved the data of the previous version");
@@ -248,11 +240,11 @@ fn open_core(
     if let Some(outcome) = &report.restore {
         log::info(&format!("restore: {outcome:?}"));
         if outcome.is_ok() {
-            electron_import::repair_mail_passwords(electron_dir, data_dir, &DpapiSealer)?;
+            electron_import::repair_mail_passwords(electron_dir, data_dir, &MachineSealer)?;
         }
     }
 
-    let pepper = erp_core::pepper::load_or_create_install_pepper_sealed(data_dir, &DpapiSealer)?;
+    let pepper = erp_core::pepper::load_or_create_install_pepper_sealed(data_dir, &MachineSealer)?;
 
     let mut core = Core::open(CoreConfig {
         db_path: db_path.to_string_lossy().into_owned(),
@@ -315,8 +307,18 @@ fn advice(error: &str, data_dir: &Path) -> String {
         format!(
             "The data file erp.db is damaged. Do not delete anything in {folder}. The \"backups\" folder there holds copies of your data. Please contact support to bring one back.\n\n({error})"
         )
-    } else if error.contains("disk is full") || error.contains("os error 112") {
+    } else if error.contains("disk is full")
+        || error.contains(if cfg!(windows) {
+            "os error 112"
+        } else {
+            "os error 28)"
+        })
+    {
         format!("This disk is full. Make room, then start again. Your data is in {folder}.\n\n({error})")
+    } else if cfg!(target_os = "macos") && error.contains("install pepper could not be") {
+        format!(
+            "CodeWorks ERP could not read its key in the macOS keychain. Without it nobody can sign in. Start again, enter the password of your Mac when macOS asks for it, and choose Always Allow. Your data is safe in {folder}.\n\n({error})"
+        )
     } else {
         error.to_string()
     }
@@ -345,6 +347,8 @@ fn open_app(
     app.manage(AppState(Mutex::new(core)));
     let moved = moved.unwrap_or_default();
     window::open(app, &folders.data, moved.setup_unfinished)?;
+    #[cfg(target_os = "macos")]
+    window::ask_before_quitting(app);
     window::close_moving(app);
     log::info("window open");
     if let Some(notice) = window::move_notice(&moved, folders.electron.as_deref()) {
